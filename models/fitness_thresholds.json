@@ -1,0 +1,112 @@
+{
+  "calibration_source": "random_pathways_benchmark.csv (Tier-1 Reactome HGNC Pool, IQR 4..32, 150 cal / 150 test)",
+  "policy": {
+    "UNFITTABLE": "fitness_score < tau_unfit_95tpr",
+    "FIT_UNKNOWN": "tau_unfit_95tpr <= fitness_score < tau_fit_99tpr OR cross-branch L1 conflict",
+    "FIT_CONFIDENT": "fitness_score >= tau_fit_99tpr AND no cross-branch L1 conflict"
+  },
+  "gene_only_length_aware": {
+    "name": "Gene-Only Length-Aware Fitness Scorer",
+    "features": [
+      "raw_leaf_margin",
+      "raw_l1_margin",
+      "max_centroid_cos",
+      "max_jaccard",
+      "go_modal_share",
+      "go_pairwise_jaccard",
+      "log_n_genes"
+    ],
+    "scaler_mean": [
+      -0.280475,
+      -0.02497,
+      0.308505,
+      0.289041,
+      0.42777,
+      0.070742,
+      2.489327
+    ],
+    "scaler_scale": [
+      0.483514,
+      0.512546,
+      0.212794,
+      0.309157,
+      0.323648,
+      0.114592,
+      0.978367
+    ],
+    "coef": [
+      1.261329,
+      1.64701,
+      1.202057,
+      1.289685,
+      0.75316,
+      1.625665,
+      -0.939404
+    ],
+    "intercept": 3.31962,
+    "thresholds": {
+      "tau_unfit_90tpr": 0.16896,
+      "tau_unfit_95tpr": 0.31519,
+      "tau_unfit_98tpr": 0.42032,
+      "tau_fit_99tpr": 0.71751
+    }
+  },
+  "dual_branch_length_aware": {
+    "name": "Dual-Branch Length-Aware Fitness Scorer",
+    "features": [
+      "raw_leaf_margin",
+      "raw_l1_margin",
+      "max_centroid_cos",
+      "max_jaccard",
+      "go_modal_share",
+      "go_pairwise_jaccard",
+      "log_n_genes",
+      "l1_consistency"
+    ],
+    "scaler_mean": [
+      -0.280475,
+      -0.02497,
+      0.308505,
+      0.289041,
+      0.42777,
+      0.070742,
+      2.489327,
+      -0.050481
+    ],
+    "scaler_scale": [
+      0.483514,
+      0.512546,
+      0.212794,
+      0.309157,
+      0.323648,
+      0.114592,
+      0.978367,
+      0.705303
+    ],
+    "coef": [
+      1.211945,
+      1.745906,
+      1.418084,
+      1.639358,
+      0.665513,
+      2.362708,
+      -1.096694,
+      0.486156
+    ],
+    "intercept": 4.069665,
+    "thresholds": {
+      "tau_unfit_90tpr": 0.16812,
+      "tau_unfit_95tpr": 0.28851,
+      "tau_unfit_98tpr": 0.48965,
+      "tau_fit_99tpr": 0.8902
+    }
+  },
+  "single_metric_95tpr_cutoffs": {
+    "raw_leaf_margin": -0.49034,
+    "raw_l1_margin": -0.16178,
+    "max_centroid_cos": 0.19402,
+    "max_jaccard": 0.09091,
+    "go_modal_share": 0.29034,
+    "go_pairwise_jaccard": 0.01233
+  }
+}

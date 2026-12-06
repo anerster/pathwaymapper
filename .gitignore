@@ -1,0 +1,22 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv/
+.venv
+
+# Large raw external downloads & regeneratable local caches (>15 MB)
+raw pathway data/
+hierarchy_flat
+models/pathwaymapper_bundle.joblib
+uv.lock
+
+# Editor / OS clutter
+.ipynb_checkpoints/
+.DS_Store
+pathwaymapper.code-workspace

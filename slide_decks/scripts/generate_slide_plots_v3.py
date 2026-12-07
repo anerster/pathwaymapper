@@ -74,15 +74,15 @@ def make_v3_plot_04_reactome_zoom():
     box(0.20, 2.82, 2.70, 0.96, "Cell Cycle", "118 pathways", fc=NAVY, ec=NAVY, tc="#FFFFFF", fs=9.8)
     box(0.20, 1.02, 2.70, 0.96, "Reproduction", "21 pathways", fc=NAVY, ec=NAVY, tc="#FFFFFF", fs=9.8)
 
-    box(3.75, 4.98, 3.20, 0.80, "Signaling by GPCR", "M ≥ 10 → Kept at Depth 4", fc="#E6F7F5", ec=TEAL, tc=NAVY, fs=9.5)
-    box(3.75, 3.88, 3.20, 0.74, "Sparse Orphan (<10)", "Adaptive M=10 rolls up ↑", fc="#FEF3C7", ec=AMBER, tc=NAVY, fs=9.3)
-    box(3.75, 2.64, 3.20, 0.82, "Cell Cycle, Mitotic", "M ≥ 10 → Kept at Depth 3–4", fc="#EFF6FF", ec=BLUE, tc=NAVY, fs=9.5)
-    box(3.75, 1.12, 3.20, 0.80, "Meiosis", "Shared DAG Sub-Tree", fc="#F5F3FF", ec=PURPLE, tc=NAVY, fs=9.5)
+    box(3.75, 4.98, 3.20, 0.80, "Signaling by GPCR", "Dense multi-level sub-tree", fc="#E6F7F5", ec=TEAL, tc=NAVY, fs=9.5)
+    box(3.75, 3.88, 3.20, 0.74, "Signaling by Hippo", "Shallow / sparse sub-branch", fc="#FEF3C7", ec=AMBER, tc=NAVY, fs=9.3)
+    box(3.75, 2.64, 3.20, 0.82, "Cell Cycle, Mitotic", "Deep specialized cascade", fc="#EFF6FF", ec=BLUE, tc=NAVY, fs=9.5)
+    box(3.75, 1.12, 3.20, 0.80, "Meiosis", "Shared DAG sub-tree (2 parents)", fc="#F5F3FF", ec=PURPLE, tc=NAVY, fs=9.5)
 
-    box(7.70, 4.94, 5.05, 0.86, "Class A/1 (Rhodopsin-like GPCRs)", "Adaptive M=10 Compartment (L4)", fc="#FFFFFF", ec=TEAL, tc=TEAL, fs=9.6, lw=2.0)
-    box(7.70, 3.84, 5.05, 0.76, "Rolled to Parent Compartment", "Zero singletons  •  123 balanced classes", fc="#FFFBEB", ec=AMBER, tc="#92400E", fs=9.3)
-    box(7.70, 2.58, 5.05, 0.86, "G2/M Checkpoints & APC/C", "Adaptive M=10 Compartment (L3/L4)", fc="#FFFFFF", ec=BLUE, tc=BLUE, fs=9.6)
-    box(7.70, 0.94, 5.05, 1.08, "Meiotic Synapsis (R-HSA-1221632)", "Multi-Parent DAG Leaf ∈ 2 Domains\n(41 Reactome leaves span 2–7 M=10 branches)", fc="#F5F3FF", ec=PURPLE, tc=PURPLE, fs=9.4, lw=2.0, sub_col="#4C1D95")
+    box(7.70, 4.94, 5.05, 0.86, "Class A/1 (Rhodopsin-like GPCRs)", "Deep populated branch (up to L4–L6+)", fc="#FFFFFF", ec=TEAL, tc=TEAL, fs=9.6, lw=2.0)
+    box(7.70, 3.84, 5.05, 0.76, "Terminal Leaf at Depth 2 (1–3 pathways)", "Highly uneven depth across Reactome", fc="#FFFBEB", ec=AMBER, tc="#92400E", fs=9.3)
+    box(7.70, 2.58, 5.05, 0.86, "G2/M Checkpoints & APC/C", "Specific molecular sub-pathway (L3–L4)", fc="#FFFFFF", ec=BLUE, tc=BLUE, fs=9.6)
+    box(7.70, 0.94, 5.05, 1.08, "Meiotic Synapsis (R-HSA-1221632)", "Multi-Parent DAG Leaf ∈ 2 Root Domains\n(41 human leaves span multiple branches)", fc="#F5F3FF", ec=PURPLE, tc=PURPLE, fs=9.4, lw=2.0, sub_col="#4C1D95")
 
     arrow(2.92, 5.30, 3.72, 5.38, TEAL)
     arrow(2.92, 4.98, 3.72, 4.26, AMBER, ls="--")
@@ -94,11 +94,103 @@ def make_v3_plot_04_reactome_zoom():
     arrow(2.92, 1.50, 3.72, 1.50, PURPLE, lw=2.2)
     arrow(6.97, 1.50, 7.68, 1.48, PURPLE, lw=2.2)
 
-    ax.text(6.50, 0.25, "Adaptive M=10 Rule: Walk up from Depth 4 → 1 until each compartment holds ≥10 unique pathways → 123 balanced classes (0 singletons)",
-            ha="center", va="center", fontsize=9.4, fontweight="bold", color=NAVY,
+    ax.text(6.50, 0.25, "Key Structural Reality: Reactome is a multi-parent DAG with uneven depths — from 1–3 pathway shallow branches to 300+ pathway domains.",
+            ha="center", va="center", fontsize=9.3, fontweight="bold", color=NAVY,
             bbox=dict(boxstyle="round,pad=0.35", facecolor="#F1F5F9", edgecolor="#CBD5E1"))
     plt.tight_layout()
     fig.savefig(OUT_DIR / "v3_plot_04_reactome_zoom.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def make_v3_plot_07_m10_and_hf1():
+    """Slide 7 (Dedicated Explainer): Left = Adaptive M=10 depth balance; Right = Concrete Tree hF1 worked example."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.4, 4.35), dpi=300, gridspec_kw={"width_ratios": [1.0, 1.50]})
+
+    # --- LEFT PANEL: Adaptive M=10 Depth Distribution (123 balanced classes) ---
+    depths = ["Depth 1\n(Orphans)", "Depth 2\n(Sub-Dom.)", "Depth 3\n(Specific)", "Depth 4\n(Deepest)"]
+    cls_counts = [28, 32, 31, 32]
+    pw_counts = [438, 610, 480, 521]
+    cols = [SLATE, BLUE, TEAL, NAVY]
+    x = np.arange(len(depths))
+    bars = ax1.bar(x, cls_counts, width=0.66, color=cols, edgecolor="none")
+    for i, b in enumerate(bars):
+        h = b.get_height()
+        ax1.text(b.get_x() + b.get_width() / 2, h + 1.0, f"{h} cls", ha="center", va="bottom",
+                 fontsize=9.8, fontweight="bold", color=cols[i])
+        ax1.text(b.get_x() + b.get_width() / 2, h / 2, f"{pw_counts[i]}\npw", ha="center", va="center",
+                 fontsize=8.6, fontweight="bold", color="#FFFFFF")
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(depths, fontsize=9.0, fontweight="bold")
+    ax1.set_ylim(0, 51)
+    ax1.set_ylabel("Number of M=10 Compartments", fontsize=10.0, fontweight="bold")
+    ax1.set_title("1. Adaptive M=10: Balanced Across All 4 Depths", fontsize=11.5, fontweight="bold", loc="left", pad=14)
+    ax1.text(1.5, 44.5, "Fixed Depth-4: 538 cls (median 2 pw, 16.4% unseen)\nAdaptive M=10: 123 cls (median 14 pw, 0% unseen)",
+             ha="center", va="center", fontsize=8.0, fontweight="bold", color=NAVY,
+             bbox=dict(boxstyle="round,pad=0.32", facecolor="#F0FDFA", edgecolor=TEAL, linewidth=1.2))
+    sns.despine(ax=ax1)
+
+    # --- RIGHT PANEL: Concrete Worked Example of Hierarchical Tree hF1 ---
+    ax2.set_xlim(-0.35, 11.70)
+    ax2.set_ylim(0, 6.25)
+    ax2.axis("off")
+    ax2.set_title("2. Hierarchical Tree hF1: Credit for Biological Proximity", fontsize=11.5, fontweight="bold", loc="left", pad=14)
+
+    def node(cx, cy, w, h, text, fc, ec, tc=NAVY, fs=8.1, lw=1.4):
+        ax2.add_patch(FancyBboxPatch((cx, cy), w, h, boxstyle="round,pad=0.06,rounding_size=0.14",
+                                     facecolor=fc, edgecolor=ec, linewidth=lw))
+        ax2.text(cx + w / 2, cy + h / 2, text, ha="center", va="center", fontsize=fs, fontweight="bold", color=tc)
+
+    def link(x1, y1, x2, y2, col=SLATE):
+        ax2.annotate("", xy=(x2, y2), xytext=(x1, y1),
+                     arrowprops=dict(arrowstyle="-|>", color=col, lw=1.4, mutation_scale=10))
+
+    # Column labels
+    ax2.text(1.98, 5.90, "L1 Root", ha="center", va="center", fontsize=8.4, fontweight="bold", color=MUTED)
+    ax2.text(4.62, 5.90, "L2 Sub-Domain", ha="center", va="center", fontsize=8.4, fontweight="bold", color=MUTED)
+    ax2.text(7.28, 5.90, "L3 / L4 Target", ha="center", va="center", fontsize=8.4, fontweight="bold", color=MUTED)
+    ax2.text(10.18, 5.90, "Score Comparison", ha="center", va="center", fontsize=8.4, fontweight="bold", color=MUTED)
+
+    # Row 1: Ground Truth
+    y_true = 4.65
+    ax2.text(-0.26, y_true + 0.36, "TRUE\nPATH", ha="left", va="center", fontsize=7.9, fontweight="bold", color=NAVY)
+    node(1.02, y_true, 1.92, 0.72, "Signal\nTransduction", "#F0FDFA", TEAL, NAVY)
+    node(3.66, y_true, 1.92, 0.72, "GPCR\nSignaling", "#F0FDFA", TEAL, NAVY)
+    node(6.30, y_true, 1.96, 0.72, "Class A/1\nGPCRs", TEAL, TEAL, "#FFFFFF")
+    link(3.00, y_true + 0.36, 3.60, y_true + 0.36, TEAL)
+    link(5.64, y_true + 0.36, 6.24, y_true + 0.36, TEAL)
+    node(8.84, y_true, 2.68, 0.72, "3 Ancestors\n(Ground Truth)", "#F1F5F9", "#CBD5E1", NAVY, fs=8.0)
+
+    # Row 2: Sibling Near-Miss
+    y_near = 3.12
+    ax2.text(-0.26, y_near + 0.36, "NEAR\nMISS", ha="left", va="center", fontsize=7.9, fontweight="bold", color=BLUE)
+    node(1.02, y_near, 1.92, 0.72, "Signal ✓\nTransduction", "#EFF6FF", BLUE, NAVY)
+    node(3.66, y_near, 1.92, 0.72, "GPCR ✓\nSignaling", "#EFF6FF", BLUE, NAVY)
+    node(6.30, y_near, 1.96, 0.72, "Class B/2 ✗\nSecretin", "#FFFBEB", AMBER, "#92400E")
+    link(3.00, y_near + 0.36, 3.60, y_near + 0.36, BLUE)
+    link(5.64, y_near + 0.36, 6.24, y_near + 0.36, AMBER)
+    node(8.84, y_near, 2.68, 0.72, "Exact: 0.00\nTree hF1: 0.67 (2/3)", "#EFF6FF", BLUE, BLUE, fs=7.9, lw=1.8)
+
+    # Row 3: Wrong Domain
+    y_bad = 1.58
+    ax2.text(-0.26, y_bad + 0.36, "WRONG\nDOM.", ha="left", va="center", fontsize=7.9, fontweight="bold", color=CORAL)
+    node(1.02, y_bad, 1.92, 0.72, "Metabolism ✗", "#FFF1F2", CORAL, "#9F1239")
+    node(3.66, y_bad, 1.92, 0.72, "Lipid ✗\nMetabolism", "#FFF1F2", CORAL, "#9F1239")
+    node(6.30, y_bad, 1.96, 0.72, "Steroid ✗\nSynthesis", "#FFF1F2", CORAL, "#9F1239")
+    link(3.00, y_bad + 0.36, 3.60, y_bad + 0.36, CORAL)
+    link(5.64, y_bad + 0.36, 6.24, y_bad + 0.36, CORAL)
+    node(8.84, y_bad, 2.68, 0.72, "Exact: 0.00\nTree hF1: 0.00 (0/3)", "#FFF1F2", CORAL, CORAL, fs=7.9, lw=1.8)
+
+    # Formula bar at bottom — cleanly padded inside box!
+    ax2.add_patch(FancyBboxPatch((-0.26, 0.14), 11.82, 0.96, boxstyle="round,pad=0.06,rounding_size=0.14",
+                                 facecolor="#F8FAFC", edgecolor="#CBD5E1", linewidth=1.1))
+    ax2.text(5.65, 0.78, "hP = |Anc(ŷ) ∩ Anc(y)| / |Anc(ŷ)|  •  hR = |Anc(ŷ) ∩ Anc(y)| / |Anc(y)|  •  Tree hF1 = 2·hP·hR / (hP + hR)",
+             ha="center", va="center", fontsize=7.2, fontweight="bold", color=NAVY)
+    ax2.text(5.65, 0.38, "Multi-label: Anc(Y) = union of ancestor nodes across all true / predicted compartments (0.0 = unrelated, 1.0 = exact).",
+             ha="center", va="center", fontsize=6.9, color=SLATE)
+
+    plt.tight_layout(w_pad=1.6)
+    fig.savefig(OUT_DIR / "v3_plot_07_m10_and_hf1.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -686,6 +778,7 @@ def make_v3_plot_20_vitamin_b12():
 
 if __name__ == "__main__":
     make_v3_plot_04_reactome_zoom()
+    make_v3_plot_07_m10_and_hf1()
     make_v3_plot_08_b1_apples_to_apples()
     make_v3_plot_09_b2_encoders()
     make_v3_plot_12_b1_progression()

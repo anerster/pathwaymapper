@@ -1,6 +1,6 @@
 # PathwayMapper v2 — Automated Reactome Hierarchy Mapping Report
 
-- **Generated**: 2026-12-07 10:18
+- **Generated**: 2026-12-07 13:04
 - **Input CSV**: `/home/aner/GoogleDrive/Obsidianer2/AI engineer course/pathwaymapper/reports/wikipathways_10_sample.csv`
 - **Architecture**: Transparent Native Multi-Label Dual-Branch Late Fusion (Branch 1: HGNC + `gene_group` + Human GO OvR `LinearSVC` Path Fusion | Branch 2: `SapBERT` + Epoch-6 PK-LoRA OvR `LinearSVC` Path Fusion | 2D Platt Sigmoid Calibration | Zero black-box LLMs)
 - **Assignment Mode**: `NATIVE MULTI-LABEL (max=3, tau=0.40, Branch-Split Rescue ON)`
@@ -46,6 +46,18 @@
 | Chromatin organization | 1 |
 | Gene expression (Transcription) | 1 |
 | Cellular responses to stimuli | 1 |
+
+### Metric & Parameter Guide
+
+| Parameter | Meaning | Typical Range | Higher Value Means | Lower Value Means |
+|---|---|---|---|---|
+| **`Fitness`** | Calibrated biological validity score from the 8-signal Fitness Gate (raw margins, centroid cosine, max Jaccard, GO-BP coherence, gene count, domain agreement). | `0.000 – 1.000` | Coherent Reactome-like pathway (>= CONFIDENT cutoff + domain agree -> FIT_CONFIDENT). | Diffuse, multi-system, or random gene list (< UNFITTABLE cutoff -> discarded). |
+| **`W (G/N)`** | Dynamic late-fusion weights (w_gene / w_name) for Branch 1 (genes) vs. Branch 2 (pathway name); always sums to 1.00. | `0.00 – 1.00 each` | Higher G (1.00/0.00 if unnamed) = genes lead; higher N (~0.21/0.79) = SapBERT name semantics lead. | Lower branch weight = less decisive margin gap or branch bypassed. |
+| **`Path z`** | Row-standardized hierarchical path margin (z_path) across all 123 Adaptive M=10 compartments (combining L1–L3 ancestor + leaf margins). | `~ -2.0 to +8.0+` | Compartment + ancestors stand many standard deviations above the other 122 compartments. | Near 0 = average compartment; negative = worse fit than typical Reactome compartments. |
+| **`P_fit`** | Independent calibrated membership probability from the 2D Platt sigmoid (z_path + un-standardized raw_leaf); does not sum to 100% across compartments. | `0.0% – 100.0%` | Strong compartment membership (>= 40% assigns multi-label; >= 50% gene / >= 45% name triggers Split Rescue). | Weak relative or absolute fit; unlikely to belong to this compartment even if ranked #1. |
+| **`Top1 P`** | Fused P_fit probability of the #1 highest-ranked combined Adaptive M=10 compartment in the Executive Summary table. | `0.0% – 100.0%` | High confidence in the top fused placement (typically when both branches agree). | Lower fused confidence, often due to branch disagreement (e.g., BRANCH_CONFLICT or Split Rescue). |
+| **`M=10 Fit (z / P)`** | Path z and P_fit of the Adaptive M=10 compartment that a listed Top-10 reference Reactome pathway belongs to. | `z / 0–100%` | Both the reference pathway and its parent M=10 compartment strongly fit the input. | Local gene/name overlap with that pathway, but its broader M=10 compartment fits weakly. |
+| **`Bio-Cos`** | Cosine similarity vs. a Reactome pathway in Branch 1's unit-normalized bio-enriched TF-IDF space (HGNC genes + HGNC protein families + Human GO). | `0.000 – 1.000` | Strong shared biology across genes, paralog families, and/or GO biological processes. | Little shared gene, protein-family, or GO functional signature with that reference pathway. |
 
 ---
 

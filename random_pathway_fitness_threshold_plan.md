@@ -190,3 +190,12 @@ When the `150` held-out Tier-1 random gene lists (`4..32` active Reactome genes)
   - Because these pathways are genuinely coherent biology (`go_modal_share = 0.616` vs. Random `0.192`) despite lower Jaccard overlap (`0.204` vs. In-DB `0.437`), `15/49` (`30.6%`) are flagged as `FIT_UNKNOWN` (9) or `UNFITTABLE` (6), while `34` map via shared cross-domain GO/family biology — cleanly distinguishing *coherent novel biology* from *random gene noise*.
 - **WikiPathways CC0 (`N = 959`) External Cross-Check**:
   - Under the stricter Tier-1 calibrated Dual-Branch thresholds: **`322` (`33.6%`) `FIT_CONFIDENT`** (a 5× improvement over Phase 4B's overly aggressive genome-wide OOD gate!), **`460` (`48.0%`) `FIT_UNKNOWN`**, and **`177` (`18.5%`) `UNFITTABLE`**.
+
+
+---
+
+## 9. v2 Update — Fitness Gate Re-Calibration on Native Multi-Label OvR (`random_pathway_fitness_threshold.ipynb` Section 6)
+
+Re-calibrated strictly leak-free on inner validation + Tier-1 Reactome-Pool `[4, 32]` random gene lists (`N = 150 cal / 150 test`) using unique-pathway `OneVsRestClassifier(LinearSVC)` margins and set-aware `l1_consistency` (domain-set intersection across predicted Branch 1 & Branch 2 sets), saving `v2.0_multilabel_ovr` into `models/fitness_thresholds.json`:
+- **Gene-Only (7 features)**: **`0.9898` ROC-AUC** (`0.9808` PR-AUC), `90.0%` Random TPR @ `3.48%` Real FPR (`--strict`: `93.3%` @ `4.11%`).
+- **Dual-Branch Set-Aware (8 features)**: **`0.9892` ROC-AUC** (`0.9799` PR-AUC), **`91.3%` Random TPR @ `2.85%` Real FPR** (`--strict`: **`95.3%` @ `4.75%`**).

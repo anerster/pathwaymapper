@@ -231,3 +231,15 @@ Generate an exportable report (both rich notebook display + clean `.csv` / `.md`
 
 - **Redundancy Filter**: Detected **`16` `REDUNDANT_HIGH`** and **`88` `OVERLAP_MODERATE`** cross-database duplicates with Reactome (e.g., `WP4506` *"Tyrosine metabolism and related disorders"* ↔ Reactome *"Tyrosine catabolism"*, `J = 1.000`; `WP3391` *"SASP"* ↔ Reactome *"SASP"*, `J = 0.991`; `WP477` *"Cytoplasmic ribosomal proteins"* ↔ Reactome *"Peptide chain elongation"*, `J = 0.835`), while `855` pathways are compositionally `UNIQUE`.
 - **Branch Agreement & Mapping Tiers**: `256` `EXACT_AGREE` + `142` `SAME_DOMAIN_AGREE` (`41.5%` domain-level consensus across two independent databases with different curation philosophies!), `62` `MAPPED_HIGH_CONFIDENCE`, `640` `REVIEW_UNCERTAIN`, `257` `UNMAPPED_OUT_OF_HIERARCHY` (pathways covering WikiPathways-specific toxicology/drug/disease biology absent from Reactome).
+
+
+---
+
+## 7. v2 Update — Native Multi-Label Fusion, 2D Platt Calibration & Branch-Split Rescue (`dual_branch_fusion.ipynb` Section 8)
+
+Replacing duplicated-row multi-class SVMs and winner-take-all `softmax` with unique-pathway `OneVsRestClassifier(LinearSVC)` + inner-val **2D Platt sigmoid calibration** (`models/multilabel_config.json`) + **High-Confidence Distinct-Branch Split Rescue** (`tau_multi = 0.40`, `b1 >= 0.50`, `b2 >= 0.45`, `max_labels = 3`):
+- **Held-Out Reactome (`N = 316` unique pathways, `7` multi-branch)**:
+  - **Dual-Branch OvR Top-1 Any-Hit**: **`80.06%`** (`+4.52%` over v1 Dynamic `75.54%`), `Subset Exact = 78.48%`, `Sample-F1 = 0.7954`, **`ML_hF1 = 0.8658`**.
+  - **Strict Multi-Label (`tau = 0.40`)**: `Sample-F1 = 0.7855`, `ML_hF1 = 0.8559`, `card = 1.07`, `Multi-Branch Recall = 33.3%`.
+  - **Multi-Label + Distinct-Branch Split Rescue**: **`Multi-Branch Recall = 38.9%`**, **`Multi-Branch F1 = 0.505`**, `ML_hF1 = 0.8271`.
+- **External WikiPathways CC0 (`N = 959`)**: `866` (`90.3%`) 1-label, `91` (`9.5%`) 2-label, `2` (`0.2%`) 3-label (`mean cardinality = 1.10`). See [multilabel_mapping_plan.md](file:///home/aner/GoogleDrive/Obsidianer2/AI%20engineer%20course/pathwaymapper/multilabel_mapping_plan.md).

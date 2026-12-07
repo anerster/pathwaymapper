@@ -334,3 +334,12 @@ $$\text{hPrecision} = \frac{\sum_i \big|\text{Anc}(y_i) \cap \text{Anc}(\hat{y}_
 | [accuracy_experiments.ipynb](file:///home/aner/GoogleDrive/Obsidianer2/AI%20engineer%20course/pathwaymapper/accuracy_experiments.ipynb) | Experiments 1 & 2: HGNC `gene_group`, No-Disease, Human GO enrichment & Compact Bio-MLP |
 | [hierarchical_adaptive_classifier.ipynb](file:///home/aner/GoogleDrive/Obsidianer2/AI%20engineer%20course/pathwaymapper/hierarchical_adaptive_classifier.ipynb) | Experiment 3: Adaptive Hierarchy Depth (`M=5,10,15`), Stratified Splitting, Path Margin Fusion, Top-3 Cascade & `hF1` |
 | [accuracy_improvement_plan.md](file:///home/aner/GoogleDrive/Obsidianer2/AI%20engineer%20course/pathwaymapper/accuracy_improvement_plan.md) | Master experimental plan, observed results tables, and technical methodology documentation |
+
+
+---
+
+## 7. v2 Update — Native Multi-Label OvR Branch 1 (`hierarchical_adaptive_classifier.ipynb` Section 6)
+
+Eliminating contradictory negative labels on Reactome's `41` multi-branch `Adaptive M=10` pathways via unique-pathway `OneVsRestClassifier(LinearSVC)` (`1,702` unique train / `316` unique test) + inner-val **2D Platt calibration (`[z_path, raw_leaf_margin]`)** improved Branch 1 across every metric:
+- **Top-1 Any-Hit**: `54.13%` (v1 duplicated rows) → **`56.01%`** (`+1.88%`)
+- **Multi-Label (`tau = 0.35`, `max_labels = 3`)**: **`0.5601` Sample-F1**, **`0.5538` Micro-F1**, **`0.6258` Multi-Label Tree `hF1`** (up from `0.6095`), average cardinality `1.02`, lifting Multi-Branch Recall (`|Y| >= 2`) from `16.7%` → **`22.2%`** (`0.286` → **`0.333` Multi-Branch F1**). See [multilabel_mapping_plan.md](file:///home/aner/GoogleDrive/Obsidianer2/AI%20engineer%20course/pathwaymapper/multilabel_mapping_plan.md).

@@ -20,3 +20,5 @@ uv.lock
 .ipynb_checkpoints/
 .DS_Store
 pathwaymapper.code-workspace
+slide_decks/preview_pngs*/
+.~lock.*#

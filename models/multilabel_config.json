@@ -1,0 +1,38 @@
+{
+  "version": "2.0",
+  "calibration_method": "2d_platt_sigmoid_inner_val",
+  "features": [
+    "z_path",
+    "raw_leaf_margin"
+  ],
+  "branch1_platt": {
+    "coef": [
+      0.5469381436740918,
+      2.999894933093158
+    ],
+    "intercept": -2.847871950897087
+  },
+  "branch2_platt": {
+    "coef": [
+      1.009445262632616,
+      4.068603266192032
+    ],
+    "intercept": -2.588258631832618
+  },
+  "combined_platt": {
+    "coef": [
+      1.1590834086486599,
+      4.110772052571946
+    ],
+    "intercept": -2.7565887848041326
+  },
+  "defaults": {
+    "tau_multi_combined": 0.4,
+    "tau_multi_gene_only": 0.35,
+    "max_labels": 3,
+    "branch_split_rescue": true,
+    "tau_branch1_rescue": 0.5,
+    "tau_branch2_rescue": 0.45,
+    "require_distinct_branches_for_rescue": true
+  }
+}

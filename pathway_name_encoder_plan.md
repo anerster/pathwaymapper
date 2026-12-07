@@ -221,3 +221,12 @@ Replacing compartment-name keywords inside test `pathway_name`s with `[MASK]` te
 1. **Biomedical pretraining is essential**: General-English `BGE-small` underperforms even lexical TF-IDF under keyword masking (`54.4%` vs `63.3%`), whereas UMLS-aligned `SapBERT` + PK-LoRA dominates on every tree-aware and domain-level metric (`86.25%` `agg_level_1` Acc, `98.12%` Top-5, `0.8369` `hF1` on `Adaptive M=10`, `0.7539` masked `hF1`).
 2. **Contrastive LoRA delivers its largest gains on Zero-Shot alignment (`+27.8%` on `agg_level_1`, `+10.7%` on `Adaptive M=10`) and non-Disease biological domains (`+2.97%` exact Acc, `+0.031` Macro-F1)** while reducing overfitting.
 3. **Strong complementarity with Branch 1 (`gene_list`)**: On the exact same split, Branch 1 achieves `54.13%` exact Acc / `0.6095` `hF1` from pure molecular gene composition while Branch 2 achieves `72.78%` exact Acc / `0.8369` `hF1` from pure pathway nomenclature — ready for transparent **Phase 4 Dual-Branch Score Fusion**.
+
+
+---
+
+## 9. v2 Update — Native Multi-Label OvR Branch 2 (`pathway_name_classifier.ipynb` Section 7)
+
+Reusing the saved **Epoch-6 PK-Batched Contrastive LoRA** adapter (`models/pathway_name_lora_adapter`) with unique-pathway `OneVsRestClassifier(LinearSVC)` + 2D Platt `[z_path, raw_leaf]` calibration improved Branch 2 on the leak-free split:
+- **Top-1 Any-Hit**: `72.78%` (v1) → **`74.13%`–`75.95%`** (`+1.4%`–`+3.2%`), `ML_hF1 = 0.8397` (`fusion` split).
+- **Multi-Label (`tau = 0.35–0.40`)**: Lifted Multi-Branch Recall (`|Y| >= 2`) to **`33.3%`** (`0.493–0.524` Multi-Branch F1) at compact average cardinality (`1.07`). See [multilabel_mapping_plan.md](file:///home/aner/GoogleDrive/Obsidianer2/AI%20engineer%20course/pathwaymapper/multilabel_mapping_plan.md).

@@ -1,4 +1,4 @@
-"""Core Dual-Branch PathwayMapper engine (Branch 1 gene_list + Branch 2 SapBERT/LoRA + Dynamic Fusion + Fitness Gate)."""
+"""Core Dual-Branch PathwayMapper v2.0 engine (Native Multi-Label OvR + 2D Platt Calibration + Branch-Split Rescue + Fitness Gate)."""
 
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ import joblib
 import numpy as np
 import pandas as pd
 from scipy import sparse
-from scipy.special import expit, softmax
+from scipy.special import expit
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.preprocessing import normalize
+from sklearn.multiclass import OneVsRestClassifier
+from sklearn.preprocessing import MultiLabelBinarizer, normalize
 from sklearn.svm import LinearSVC
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
@@ -28,11 +29,9 @@ from .preprocessing import (
     parse_gene_list,
 )
 
+BUNDLE_VERSION = "2.0"
 W_BIO_FULL = {"genes": 1.0, "fam": 0.45, "go": 0.85}
 PATH_WEIGHTS = (0.25, 0.25, 0.25, 0.55)
-# Phase 4 inner-val calibrated temperatures & dynamic-gate parameters
-T_GENE_CAL = 1.160
-T_NAME_CAL = 0.440
 DYNAMIC_GATE_PARAMS = (-1.311, -0.003, -0.041, -0.009)  # (b0, b1_dgene, b2_dname, b3_logG)
 SAPBERT_ID = "cambridgeltl/SapBERT-from-PubMedBERT-fulltext"
 MAX_LENGTH = 48
@@ -48,7 +47,19 @@ def margin_top1_top2(scores: np.ndarray) -> np.ndarray:
     return part[:, -1] - part[:, -2]
 
 
-def fuse_hierarchy(leaf_z: np.ndarray, cls_arr: np.ndarray, anc_dict: dict[int, tuple[np.ndarray, dict[str, int]]], weights=PATH_WEIGHTS) -> np.ndarray:
+def is_ancestor_or_descendant(c_a: str, c_b: str) -> bool:
+    """Return True if compartment A is an ancestor, descendant, or identical to compartment B."""
+    ia, ib = ast.literal_eval(c_a), ast.literal_eval(c_b)
+    m = min(len(ia), len(ib))
+    return ia[:m] == ib[:m]
+
+
+def fuse_hierarchy(
+    leaf_z: np.ndarray,
+    cls_arr: np.ndarray,
+    anc_dict: dict[int, tuple[np.ndarray, dict[str, int]]],
+    weights=PATH_WEIGHTS,
+) -> np.ndarray:
     w1, w2, w3, wl = weights
     fused = np.zeros((leaf_z.shape[0], len(cls_arr)), dtype=np.float64)
     s1, m1 = anc_dict[1]
@@ -71,6 +82,13 @@ def fuse_hierarchy(leaf_z: np.ndarray, cls_arr: np.ndarray, anc_dict: dict[int, 
     return fused
 
 
+def platt_2d_probs(z_path: np.ndarray, raw_leaf: np.ndarray, platt_cfg: dict[str, Any]) -> np.ndarray:
+    """Independent per-compartment membership probability from calibrated 2D Platt sigmoid."""
+    coef = platt_cfg["coef"]
+    intercept = float(platt_cfg["intercept"])
+    return expit(float(coef[0]) * z_path + float(coef[1]) * raw_leaf + intercept)
+
+
 class _NameEncoderWrapper:
     """Lazy loader for SapBERT + saved Epoch-6 PK-LoRA adapter."""
 
@@ -89,8 +107,12 @@ class _NameEncoderWrapper:
         from peft import PeftModel
 
         self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self._tokenizer = AutoTokenizer.from_pretrained(self.base_model_id)
-        base = AutoModel.from_pretrained(self.base_model_id).to(self._device)
+        try:
+            self._tokenizer = AutoTokenizer.from_pretrained(self.base_model_id, local_files_only=True)
+            base = AutoModel.from_pretrained(self.base_model_id, local_files_only=True).to(self._device)
+        except OSError:
+            self._tokenizer = AutoTokenizer.from_pretrained(self.base_model_id)
+            base = AutoModel.from_pretrained(self.base_model_id).to(self._device)
         self._model = PeftModel.from_pretrained(base, self.adapter_dir).to(self._device)
         self._model.eval()
 
@@ -121,7 +143,7 @@ class _NameEncoderWrapper:
 
 
 class PathwayMapper:
-    """Transparent Dual-Branch Reactome Pathway Mapper with Fitness Gate, Redundancy Filter & Top-10 Retrieval."""
+    """Transparent Dual-Branch Native Multi-Label Reactome Pathway Mapper."""
 
     def __init__(self, bundle: dict[str, Any], bio_tables: BioReferenceTables, name_encoder: _NameEncoderWrapper):
         self.bundle = bundle
@@ -134,13 +156,14 @@ class PathwayMapper:
         workspace_dir: Path,
         bundle_out_path: Path | None = None,
     ) -> "PathwayMapper":
-        """Fit Branch 1 + Branch 2 on the full clean Reactome Adaptive M=10 reference database and optionally cache."""
+        """Fit native multi-label OvR Branch 1 + Branch 2 on all 2,018 unique clean Reactome pathways."""
         ws = Path(workspace_dir)
         reactome_csv = ws / "reactome_data.csv"
         hgnc_path = ws / "raw pathway data" / "hgnc_complete_set.txt"
         goa_path = ws / "raw pathway data" / "goa_human.gaf.gz"
         adapter_dir = ws / "models" / "pathway_name_lora_adapter"
         thresh_path = ws / "models" / "fitness_thresholds.json"
+        ml_cfg_path = ws / "models" / "multilabel_config.json"
 
         bio = BioReferenceTables(hgnc_path, goa_path)
         name_encoder = _NameEncoderWrapper(adapter_dir)
@@ -161,42 +184,61 @@ class PathwayMapper:
         def to_hier_text(agg_str: str) -> str:
             return " > ".join(id_to_name.get(cid, cid) for cid in ast.literal_eval(agg_str))
 
-        # Unique reference pathways (2,018) with their primary Adaptive M=10 compartment(s)
+        # Unique reference pathways (2,018) with ALL their true Adaptive M=10 compartments
         ref_u = df.drop_duplicates("pathway_id").reset_index(drop=True)
         pid_to_adapt_all = df.groupby("pathway_id")["adapt_lbl"].apply(lambda s: list(dict.fromkeys(s))).to_dict()
 
-        # --- Branch 1: Bio-Enriched TF-IDF + Hierarchical LinearSVC + Centroids ---
+        def make_multilabel_Y(col: str) -> tuple[np.ndarray, np.ndarray]:
+            grp = df.groupby("pathway_id")[col].apply(lambda s: sorted(set(s))).to_dict()
+            mlb = MultiLabelBinarizer()
+            Y = mlb.fit_transform([grp[p] for p in ref_u["pathway_id"]])
+            return Y, mlb.classes_
+
+        Y_leaf, classes = make_multilabel_Y("adapt_lbl")
+
+        # --- Branch 1: Bio-Enriched TF-IDF ---
         vec_gene = TfidfVectorizer(analyzer=identity_analyzer, lowercase=False, sublinear_tf=False, norm="l2").fit(ref_u["genes"])
         vec_fam = TfidfVectorizer(analyzer=identity_analyzer, lowercase=False, sublinear_tf=True, norm="l2").fit(ref_u["gene_groups"])
         vec_go = TfidfVectorizer(analyzer=identity_analyzer, lowercase=False, sublinear_tf=True, min_df=2, norm="l2").fit(ref_u["go_terms"])
 
-        def build_bio_mat(sub_df: pd.DataFrame) -> sparse.csr_matrix:
-            mats = [
-                W_BIO_FULL["genes"] * vec_gene.transform(sub_df["genes"]),
-                W_BIO_FULL["fam"] * vec_fam.transform(sub_df["gene_groups"]),
-                W_BIO_FULL["go"] * vec_go.transform(sub_df["go_terms"]),
-            ]
-            return normalize(sparse.hstack(mats, format="csr"), norm="l2", axis=1)
+        X_ref_bio = normalize(
+            sparse.hstack(
+                [
+                    W_BIO_FULL["genes"] * vec_gene.transform(ref_u["genes"]),
+                    W_BIO_FULL["fam"] * vec_fam.transform(ref_u["gene_groups"]),
+                    W_BIO_FULL["go"] * vec_go.transform(ref_u["go_terms"]),
+                ],
+                format="csr",
+            ),
+            norm="l2",
+            axis=1,
+        )
 
-        X_ref_bio = build_bio_mat(ref_u)
-        pid_idx = pd.Series(np.arange(len(ref_u)), index=ref_u["pathway_id"]).to_dict()
+        # --- Branch 2: Encode BEFORE threading backend to avoid OpenMP/fork interaction ---
+        ref_name_embs = name_encoder.encode(ref_u["pathway_name"].tolist()).astype(np.float32)
+        comp_texts = [to_hier_text(c) for c in classes]
+        comp_embs = name_encoder.encode(comp_texts).astype(np.float32)
 
-        tr_t = df.drop_duplicates(["pathway_id", "adapt_lbl"]).reset_index(drop=True)
-        X_t_bio = X_ref_bio[[pid_idx[p] for p in tr_t["pathway_id"]]]
-        y_t = tr_t["adapt_lbl"].to_numpy()
+        # --- Native Multi-Label OneVsRestClassifier(LinearSVC) on Unique Pathways (Zero Contradictory Negatives) ---
+        with joblib.parallel_backend("threading", n_jobs=-1):
+            b1_leaf = OneVsRestClassifier(LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE)).fit(X_ref_bio, Y_leaf)
+            b2_leaf = OneVsRestClassifier(LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE)).fit(ref_name_embs, Y_leaf)
 
-        b1_leaf = LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE).fit(X_t_bio, y_t)
-        classes = b1_leaf.classes_
-        inv = np.searchsorted(classes, y_t)
-        M = sparse.csr_matrix((np.ones(len(y_t)), (inv, np.arange(len(y_t)))), shape=(len(classes), len(y_t)))
-        b1_centroids = normalize(M @ X_t_bio, norm="l2", axis=1)
+            b1_anc: dict[int, tuple[OneVsRestClassifier, np.ndarray]] = {}
+            b2_anc: dict[int, tuple[OneVsRestClassifier, np.ndarray]] = {}
+            for d in (1, 2, 3):
+                Yd, cls_d = make_multilabel_Y(f"agg_level_{d}")
+                b1_anc[d] = (
+                    OneVsRestClassifier(LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE)).fit(X_ref_bio, Yd),
+                    cls_d,
+                )
+                b2_anc[d] = (
+                    OneVsRestClassifier(LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE)).fit(ref_name_embs, Yd),
+                    cls_d,
+                )
 
-        b1_anc = {}
-        for d in (1, 2, 3):
-            lvl = f"agg_level_{d}"
-            tr_d = df.drop_duplicates(["pathway_id", lvl]).reset_index(drop=True)
-            Xd = X_ref_bio[[pid_idx[p] for p in tr_d["pathway_id"]]]
-            b1_anc[d] = LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE).fit(Xd, tr_d[lvl].to_numpy())
+        # True multi-label class centroids (every positive compartment includes its multi-branch pathways)
+        b1_centroids = normalize(sparse.csr_matrix(Y_leaf.T) @ X_ref_bio, norm="l2", axis=1)
 
         b1_feat_names = (
             list(vec_gene.get_feature_names_out())
@@ -204,36 +246,23 @@ class PathwayMapper:
             + list(vec_go.get_feature_names_out())
         )
 
-        # --- Branch 2: SapBERT + Epoch-6 LoRA + Hierarchical LinearSVC + Zero-Shot ---
-        ref_name_embs = name_encoder.encode(ref_u["pathway_name"].tolist()).astype(np.float32)
-        comp_texts = [to_hier_text(c) for c in classes]
-        comp_embs = name_encoder.encode(comp_texts).astype(np.float32)
-
-        X_t_name = ref_name_embs[[pid_idx[p] for p in tr_t["pathway_id"]]]
-        b2_leaf = LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE).fit(X_t_name, y_t)
-        assert np.array_equal(b2_leaf.classes_, classes)
-
-        b2_anc = {}
-        for d in (1, 2, 3):
-            lvl = f"agg_level_{d}"
-            tr_d = df.drop_duplicates(["pathway_id", lvl]).reset_index(drop=True)
-            Xd = ref_name_embs[[pid_idx[p] for p in tr_d["pathway_id"]]]
-            b2_anc[d] = LinearSVC(C=1.0, dual="auto", max_iter=3000, random_state=RANDOM_STATE).fit(Xd, tr_d[lvl].to_numpy())
-
         fitness_cfg = json.loads(thresh_path.read_text(encoding="utf-8"))
+        multilabel_cfg = json.loads(ml_cfg_path.read_text(encoding="utf-8"))
 
-        # Map each class index -> reference pathway indices belonging to that class
         cls_to_idx = {c: i for i, c in enumerate(classes)}
         cls_to_ref_indices: dict[int, list[int]] = {i: [] for i in range(len(classes))}
         ref_primary_cls_idx = np.zeros(len(ref_u), dtype=int)
+        ref_all_cls_indices: list[list[int]] = []
         for ri, pid in enumerate(ref_u["pathway_id"]):
             c_list = pid_to_adapt_all[pid]
-            ref_primary_cls_idx[ri] = cls_to_idx[c_list[0]]
-            for c_str in c_list:
-                cls_to_ref_indices[cls_to_idx[c_str]].append(ri)
+            c_idxs = [cls_to_idx[c_str] for c_str in c_list]
+            ref_primary_cls_idx[ri] = c_idxs[0]
+            ref_all_cls_indices.append(c_idxs)
+            for ci in c_idxs:
+                cls_to_ref_indices[ci].append(ri)
 
         bundle = {
-            "version": "1.0",
+            "version": BUNDLE_VERSION,
             "classes": classes,
             "class_texts": comp_texts,
             "class_depths": [len(ast.literal_eval(c)) for c in classes],
@@ -243,6 +272,7 @@ class PathwayMapper:
             "ref_names": ref_u["pathway_name"].tolist(),
             "ref_gene_sets": [set(gl) for gl in ref_u["genes"]],
             "ref_primary_cls_idx": ref_primary_cls_idx,
+            "ref_all_cls_indices": ref_all_cls_indices,
             "cls_to_ref_indices": cls_to_ref_indices,
             "X_ref_bio": X_ref_bio,
             "ref_name_embs": ref_name_embs,
@@ -257,6 +287,7 @@ class PathwayMapper:
             "b2_leaf": b2_leaf,
             "b2_anc": b2_anc,
             "fitness_cfg": fitness_cfg,
+            "multilabel_cfg": multilabel_cfg,
         }
         if bundle_out_path is not None:
             Path(bundle_out_path).parent.mkdir(parents=True, exist_ok=True)
@@ -272,12 +303,18 @@ class PathwayMapper:
         )
         name_encoder = _NameEncoderWrapper(ws / "models" / "pathway_name_lora_adapter")
         bundle = joblib.load(bundle_path)
+        if bundle.get("version") != BUNDLE_VERSION:
+            raise ValueError(
+                f"Cached bundle version {bundle.get('version')!r} != expected {BUNDLE_VERSION!r}. "
+                "Rebuild with `pathwaymapper --build-bundle` or `--refit`."
+            )
         return cls(bundle, bio, name_encoder)
 
     def _explain_b1_row(self, x_row: sparse.csr_matrix, class_idx: int, top_k: int = 6) -> list[str]:
         if x_row.nnz == 0:
             return []
-        coef = self.bundle["b1_leaf"].coef_[class_idx]
+        est = self.bundle["b1_leaf"].estimators_[class_idx]
+        coef = np.asarray(est.coef_).ravel()
         cols = x_row.indices
         contribs = x_row.data * coef[cols]
         order = np.argsort(-contribs)
@@ -309,8 +346,17 @@ class PathwayMapper:
             tier = "FIT_CONFIDENT"
         return score, tier, tau_unfit, tau_fit
 
-    def map_csv(self, input_csv: Path, top_k: int = 10, strict: bool = False) -> dict[str, Any]:
-        """Map all pathways in a 2-column CSV (pathway_name, gene_list) and return structured results."""
+    def map_csv(
+        self,
+        input_csv: Path,
+        top_k: int = 10,
+        strict: bool = False,
+        multi_label: bool = True,
+        max_labels: int | None = None,
+        label_threshold: float | None = None,
+        branch_split_rescue: bool | None = None,
+    ) -> dict[str, Any]:
+        """Map all pathways in a 2-column CSV (pathway_name, gene_list) and return structured multi-label results."""
         df = pd.read_csv(input_csv)
         cols_lower = {c.strip().lower(): c for c in df.columns}
         if "pathway_name" not in cols_lower or "gene_list" not in cols_lower:
@@ -333,6 +379,16 @@ class PathwayMapper:
         n_rows = len(df)
 
         b = self.bundle
+        ml_cfg = b["multilabel_cfg"]
+        ml_def = ml_cfg["defaults"]
+        eff_max_labels = 1 if not multi_label else int(max_labels if max_labels is not None else ml_def["max_labels"])
+        eff_tau_comb = float(label_threshold if label_threshold is not None else ml_def["tau_multi_combined"])
+        eff_tau_gene = float(label_threshold if label_threshold is not None else ml_def["tau_multi_gene_only"])
+        eff_rescue = bool(ml_def["branch_split_rescue"] if branch_split_rescue is None else branch_split_rescue) and multi_label
+        tau_b1_rescue = float(ml_def["tau_branch1_rescue"])
+        tau_b2_rescue = float(ml_def["tau_branch2_rescue"])
+        req_distinct = bool(ml_def.get("require_distinct_branches_for_rescue", True))
+
         classes = b["classes"]
         class_texts = b["class_texts"]
         class_depths = b["class_depths"]
@@ -357,22 +413,25 @@ class PathwayMapper:
         )
         zero_gene_mask = np.asarray(X_bio.getnnz(axis=1) == 0).ravel()
         b1_raw_leaf = b["b1_leaf"].decision_function(X_bio)
-        b1_raw_l1 = b["b1_anc"][1].decision_function(X_bio)
+        b1_raw_l1 = b["b1_anc"][1][0].decision_function(X_bio)
         b1_z_leaf = row_zscore(b1_raw_leaf)
         b1_anc_scores = {
-            d: (row_zscore(clf.decision_function(X_bio)), {c: i for i, c in enumerate(clf.classes_)})
-            for d, clf in b["b1_anc"].items()
+            d: (row_zscore(clf.decision_function(X_bio)), {c: i for i, c in enumerate(cls_d)})
+            for d, (clf, cls_d) in b["b1_anc"].items()
         }
         b1_z_path = row_zscore(fuse_hierarchy(b1_z_leaf, classes, b1_anc_scores))
         if zero_gene_mask.any():
             b1_z_path[zero_gene_mask] = 0.0
+            b1_raw_leaf[zero_gene_mask] = -1.5
         b1_margin = margin_top1_top2(b1_z_path)
-        b1_probs = softmax(b1_z_path / T_GENE_CAL, axis=1)
+        b1_probs = platt_2d_probs(b1_z_path, b1_raw_leaf, ml_cfg["branch1_platt"])
+        if zero_gene_mask.any():
+            b1_probs[zero_gene_mask] = 0.0
         b1_cent_cos = cosine_similarity(X_bio, b["b1_centroids"]).max(axis=1)
-        # Similarity to every individual Reactome reference pathway (Bio-Enriched Cosine)
         b1_ref_cos = cosine_similarity(X_bio, b["X_ref_bio"])
 
         # --- Branch 2 Scoring (pathway_name) ---
+        b2_raw_leaf = np.full((n_rows, len(classes)), -1.5, dtype=np.float64)
         b2_z_path = np.zeros((n_rows, len(classes)), dtype=np.float64)
         b2_probs = np.zeros((n_rows, len(classes)), dtype=np.float64)
         b2_zs_raw = np.zeros((n_rows, len(classes)), dtype=np.float64)
@@ -382,19 +441,21 @@ class PathwayMapper:
         if has_name.any():
             v_idx = np.where(has_name)[0]
             name_embs = self.name_encoder.encode([clean_names[i] for i in v_idx])
-            b2_z_leaf = row_zscore(b["b2_leaf"].decision_function(name_embs))
+            raw2 = b["b2_leaf"].decision_function(name_embs)
+            b2_z_leaf = row_zscore(raw2)
             b2_anc_scores = {
-                d: (row_zscore(clf.decision_function(name_embs)), {c: i for i, c in enumerate(clf.classes_)})
-                for d, clf in b["b2_anc"].items()
+                d: (row_zscore(clf.decision_function(name_embs)), {c: i for i, c in enumerate(cls_d)})
+                for d, (clf, cls_d) in b["b2_anc"].items()
             }
             zp2 = row_zscore(fuse_hierarchy(b2_z_leaf, classes, b2_anc_scores))
+            b2_raw_leaf[v_idx] = raw2
             b2_z_path[v_idx] = zp2
-            b2_probs[v_idx] = softmax(zp2 / T_NAME_CAL, axis=1)
+            b2_probs[v_idx] = platt_2d_probs(zp2, raw2, ml_cfg["branch2_platt"])
             b2_zs_raw[v_idx] = cosine_similarity(name_embs, b["comp_embs"])
             b2_margin[v_idx] = margin_top1_top2(zp2)
             b2_ref_cos[v_idx] = cosine_similarity(name_embs, b["ref_name_embs"])
 
-        # --- Combined Dynamic Late Fusion ---
+        # --- Combined Dynamic Late Fusion + Calibrated 2D Platt Membership Probabilities ---
         b0, gb1, gb2, gb3 = DYNAMIC_GATE_PARAMS
         glog = np.log1p(np.array([len(gl) for gl in clean_genes], dtype=float))
         w_gene = expit(b0 + gb1 * b1_margin - gb2 * b2_margin + gb3 * (glog - 2.5))
@@ -403,10 +464,12 @@ class PathwayMapper:
         w_name = 1.0 - w_gene
 
         comb_z_path = w_gene[:, None] * b1_z_path + w_name[:, None] * b2_z_path
-        # Calibrated combined posterior via log-linear PoE with the same dynamic weights
-        log_p1 = np.log(b1_probs + 1e-12)
-        log_p2 = np.log(np.where(has_name[:, None], b2_probs, 1.0 / len(classes)) + 1e-12)
-        comb_probs = softmax(w_gene[:, None] * log_p1 + w_name[:, None] * log_p2, axis=1)
+        comb_raw_leaf = w_gene[:, None] * b1_raw_leaf + w_name[:, None] * b2_raw_leaf
+        comb_probs = np.where(
+            has_name[:, None],
+            platt_2d_probs(comb_z_path, comb_raw_leaf, ml_cfg["combined_platt"]),
+            b1_probs,
+        )
         comb_ref_sim = w_gene[:, None] * b1_ref_cos + w_name[:, None] * b2_ref_cos
 
         # --- Per-Pathway Assembly ---
@@ -443,19 +506,56 @@ class PathwayMapper:
 
             go_modal, go_pwj = self.bio.compute_internal_go_coherence(gl)
 
-            b1_top1 = int(np.argmax(b1_z_path[i]))
-            b2_top1 = int(np.argmax(b2_z_path[i])) if hn else -1
-            comb_top1 = int(np.argmax(comb_z_path[i]))
+            # Branch 1 & Branch 2 predicted sets
+            b1_order = np.argsort(-b1_probs[i])
+            b1_top1 = int(b1_order[0])
+            b1_set = [int(c) for c in b1_order if b1_probs[i, c] >= eff_tau_gene][:eff_max_labels] or [b1_top1]
 
+            if hn:
+                b2_order = np.argsort(-b2_probs[i])
+                b2_top1 = int(b2_order[0])
+                b2_set = [int(c) for c in b2_order if b2_probs[i, c] >= eff_tau_comb][:eff_max_labels] or [b2_top1]
+            else:
+                b2_top1 = -1
+                b2_set = []
+
+            # Combined native multi-label assignment (+ optional High-Confidence Distinct-Branch Split Rescue)
+            comb_order = np.argsort(-comb_probs[i])
+            comb_top1 = int(comb_order[0])
+            tau_active = eff_tau_comb if hn else eff_tau_gene
+            chosen_indices = [int(c) for c in comb_order if comb_probs[i, c] >= tau_active][:eff_max_labels]
+            if not chosen_indices:
+                chosen_indices = [comb_top1]
+
+            rescued_split = False
+            if eff_rescue and hn and b1_top1 != b2_top1:
+                if b1_probs[i, b1_top1] >= tau_b1_rescue and b2_probs[i, b2_top1] >= tau_b2_rescue:
+                    distinct_ok = (not req_distinct) or (not is_ancestor_or_descendant(classes[b1_top1], classes[b2_top1]))
+                    if distinct_ok:
+                        for cc in (b2_top1, b1_top1):
+                            if cc not in chosen_indices and len(chosen_indices) < eff_max_labels:
+                                chosen_indices.append(cc)
+                        if b1_top1 in chosen_indices and b2_top1 in chosen_indices:
+                            rescued_split = True
+
+            # Set-aware branch agreement & domain consistency
+            b1_l1_set = {class_l1_names[c] for c in b1_set}
+            b2_l1_set = {class_l1_names[c] for c in b2_set} if hn else set()
             if not hn:
                 agreement = "GENE_ONLY_NO_NAME"
                 l1_cons = 0.0
             elif b1_top1 == b2_top1:
                 agreement = "EXACT_AGREE"
                 l1_cons = 1.0
-            elif class_l1_names[b1_top1] == class_l1_names[b2_top1]:
+            elif set(b1_set) & set(b2_set):
+                agreement = "MULTI_SET_OVERLAP"
+                l1_cons = 1.0
+            elif b1_l1_set & b2_l1_set:
                 agreement = "SAME_DOMAIN_AGREE"
                 l1_cons = 1.0
+            elif rescued_split:
+                agreement = "BRANCH_SPLIT_RESCUED"
+                l1_cons = -1.0
             else:
                 agreement = "BRANCH_CONFLICT"
                 l1_cons = -1.0
@@ -472,8 +572,54 @@ class PathwayMapper:
             }
             fit_score, fit_tier, tau_unfit, tau_fit = self._compute_fitness_score(signals, has_name=hn, strict=strict)
 
+            def _provenance(c_idx: int) -> str:
+                if not hn:
+                    return "Gene-Only"
+                p1_v = float(b1_probs[i, c_idx])
+                p2_v = float(b2_probs[i, c_idx])
+                if (p1_v >= 0.25 and p2_v >= 0.25) or (c_idx == b1_top1 and c_idx == b2_top1):
+                    return "Gene+Name"
+                if p1_v >= 0.35 and p1_v > p2_v * 1.5:
+                    return "Gene-Driven"
+                if p2_v >= 0.35 and p2_v > p1_v * 1.5:
+                    return "Name-Driven"
+                if c_idx == b1_top1 and c_idx != b2_top1 and p1_v >= p2_v:
+                    return "Gene-Driven"
+                if c_idx == b2_top1 and c_idx != b1_top1 and p2_v > p1_v:
+                    return "Name-Driven"
+                return "Fused"
+
+            assigned_list: list[dict[str, Any]] = []
+            for rank_a, c_idx in enumerate(chosen_indices, start=1):
+                assigned_list.append({
+                    "rank": rank_a,
+                    "compartment_id": classes[c_idx],
+                    "compartment_path": class_texts[c_idx],
+                    "depth": class_depths[c_idx],
+                    "level1_domain": class_l1_names[c_idx],
+                    "provenance": _provenance(c_idx),
+                    "comb_prob": float(comb_probs[i, c_idx]),
+                    "comb_z": float(comb_z_path[i, c_idx]),
+                    "b1_prob": float(b1_probs[i, c_idx]),
+                    "b2_prob": float(b2_probs[i, c_idx]) if hn else np.nan,
+                })
+
+            if fit_tier == "UNFITTABLE":
+                assigned_str = f"DISCARDED (top tentative: {class_texts[comb_top1]})"
+                eff_assigned = []
+            else:
+                eff_assigned = assigned_list
+                if len(eff_assigned) == 1:
+                    a0 = eff_assigned[0]
+                    assigned_str = f"{a0['compartment_path']} [{a0['provenance']}]"
+                else:
+                    assigned_str = " ; ".join(
+                        f"[{a['rank']}] {a['compartment_path']} [{a['provenance']}]"
+                        for a in eff_assigned
+                    )
+
             def build_top_compartments(z_vec: np.ndarray, p_vec: np.ndarray, sim_vec: np.ndarray) -> list[dict[str, Any]]:
-                idxs = np.argsort(-z_vec)[:top_k]
+                idxs = np.argsort(-p_vec)[:top_k]
                 rows = []
                 for rank, c_idx in enumerate(idxs, start=1):
                     c_idx = int(c_idx)
@@ -490,6 +636,7 @@ class PathwayMapper:
                         "nearest_ref_id": ref_pids[best_m],
                         "nearest_ref_name": ref_names[best_m],
                         "nearest_ref_sim": float(sim_vec[best_m]),
+                        "is_assigned": (fit_tier != "UNFITTABLE") and (c_idx in chosen_indices),
                     })
                 return rows
 
@@ -542,7 +689,11 @@ class PathwayMapper:
                 "agreement": agreement,
                 "w_gene": float(w_gene[i]),
                 "w_name": float(w_name[i]),
-                "assigned_compartment": class_texts[comb_top1] if fit_tier != "UNFITTABLE" else f"DISCARDED (top tentative: {class_texts[comb_top1]})",
+                "assigned_compartment": assigned_str,
+                "assigned_compartments": eff_assigned,
+                "tentative_compartments": assigned_list,
+                "assigned_count": len(eff_assigned),
+                "is_multi_label": len(eff_assigned) >= 2,
                 "top1_compartment_path": class_texts[comb_top1],
                 "top1_level1_domain": class_l1_names[comb_top1],
                 "top1_depth": class_depths[comb_top1],
@@ -555,7 +706,7 @@ class PathwayMapper:
                 "b2_top1_z": float(b2_z_path[i, b2_top1]) if hn else np.nan,
                 "b2_top1_prob": float(b2_probs[i, b2_top1]) if hn else np.nan,
                 "b2_zeroshot_cos": float(b2_zs_raw[i, comb_top1]) if hn else np.nan,
-                "b1_supporting_features": self._explain_b1_row(X_bio[i], comb_top1, top_k=6),
+                "b1_supporting_features": self._explain_b1_row(X_bio[i], b1_top1, top_k=6),
                 "signals": signals,
                 "redundancy": {
                     "status": red_status,
@@ -576,16 +727,23 @@ class PathwayMapper:
         n_confident = sum(r["fitness_tier"] == "FIT_CONFIDENT" for r in pathway_records)
         n_unknown = sum(r["fitness_tier"] == "FIT_UNKNOWN" for r in pathway_records)
         n_discarded = sum(r["fitness_tier"] == "UNFITTABLE" for r in pathway_records)
+        n_multi = sum(r["is_multi_label"] for r in pathway_records)
 
         return {
+            "version": BUNDLE_VERSION,
             "input_csv": str(input_csv),
             "top_k": top_k,
             "strict_mode": strict,
+            "multi_label_mode": multi_label,
+            "max_labels": eff_max_labels,
+            "label_threshold": eff_tau_comb,
+            "branch_split_rescue": eff_rescue,
             "summary": {
                 "total_pathways": n_rows,
                 "fitted_confident": n_confident,
                 "fitted_unknown_review": n_unknown,
                 "fitted_total": n_confident + n_unknown,
+                "multi_label_assigned": n_multi,
                 "discarded_unfittable": n_discarded,
                 "missing_name_count": int((~has_name).sum()),
                 "redundant_high_count": sum(r["redundancy"]["status"] == "REDUNDANT_HIGH" for r in pathway_records),

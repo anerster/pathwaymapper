@@ -1,0 +1,169 @@
+{
+  "split": {
+    "unique_total": 2018,
+    "unique_train": 1702,
+    "unique_test": 316,
+    "multi_test": 7
+  },
+  "b1_m10_baselines": {
+    "Hypergeometric ORA\n(Fisher's Exact)": {
+      "top1_any": 38.61,
+      "top5_any": 62.34,
+      "hf1": 0.4709
+    },
+    "TF-IDF Gene kNN\n(Lexical Only)": {
+      "top1_any": 43.35,
+      "top5_any": 62.03,
+      "hf1": 0.508
+    },
+    "Raw HGNC LinearSVC\n(OvR, No Bio)": {
+      "top1_any": 51.27,
+      "top5_any": 70.57,
+      "hf1": 0.5838
+    },
+    "Compact Bio-MLP\n(SVD-256, 43K)": {
+      "top1_any": 49.85,
+      "top5_any": 72.78,
+      "hf1": 0.5879
+    },
+    "Bio LinearSVC Flat\n(HGNC+Fam+GO)": {
+      "top1_any": 56.01,
+      "top5_any": 83.23,
+      "hf1": 0.6237
+    },
+    "v2 Bio OvR + Path\n+ 2D Platt (Final)": {
+      "top1_any": 56.01,
+      "top5_any": 81.65,
+      "hf1": 0.623
+    }
+  },
+  "regimes_v2": {
+    "Level-1\n(29 Domains)": {
+      "b1": 65.19,
+      "b2": 87.03,
+      "fusion": 89.56,
+      "top5": 99.05
+    },
+    "Adaptive M=10\nFull Curated": {
+      "b1": 56.01,
+      "b2": 75.95,
+      "fusion": 80.06,
+      "hf1": 0.8658
+    },
+    "M=10 Keyword\nMasked": {
+      "b1": 56.01,
+      "b2": 66.77,
+      "fusion": 73.1,
+      "hf1": 0.7992
+    },
+    "M=10 Missing\nName": {
+      "b1": 56.01,
+      "b2": null,
+      "fusion": 56.01
+    },
+    "M=10 40%\nGene Dropout": {
+      "b1": 50.32,
+      "b2": 75.95,
+      "fusion": 80.38
+    },
+    "No-Disease\nM=10 (28 Dom)": {
+      "b1": 57.96,
+      "b2": 75.22,
+      "fusion": 77.88
+    }
+  },
+  "complementarity_v2": {
+    "N": 316,
+    "full": {
+      "both_correct": 150,
+      "gene_rescue": 27,
+      "name_rescue": 90,
+      "both_wrong": 49
+    },
+    "masked": {
+      "both_correct": 131,
+      "gene_rescue": 46,
+      "name_rescue": 80,
+      "both_wrong": 59
+    }
+  },
+  "tier_cohorts_v2": {
+    "Real Test\n(Dual-Branch, N=316)": [
+      58.86075949367089,
+      38.291139240506325,
+      2.848101265822785
+    ],
+    "Real Test\n(Gene-Only, N=316)": [
+      92.72151898734177,
+      3.79746835443038,
+      3.481012658227848
+    ],
+    "WikiPathways\n(CC0 Dual, N=959)": [
+      33.6,
+      48.0,
+      18.5
+    ],
+    "Tier-1 Random\n(No Name, N=150)": [
+      2.666666666666667,
+      7.333333333333333,
+      90.0
+    ],
+    "Tier-1 Random\n(Mismatch Name)": [
+      0.0,
+      9.333333333333334,
+      90.66666666666666
+    ]
+  },
+  "tier_accuracy_v2": {
+    "FIT_CONFIDENT": {
+      "n": 186,
+      "top1": 91.4,
+      "hf1": 94.4,
+      "l1_acc": 95.7,
+      "top5": 98.39
+    },
+    "FIT_UNKNOWN": {
+      "n": 121,
+      "top1": 63.64,
+      "hf1": 73.8,
+      "l1_acc": 78.5,
+      "top5": 87.6
+    },
+    "UNFITTABLE": {
+      "n": 9,
+      "top1": 66.67,
+      "hf1": 70.0,
+      "l1_acc": 77.8,
+      "top5": 100.0
+    }
+  },
+  "low_jaccard_audit": {
+    "median_max_j": 0.375,
+    "pct_below_0_2": 26.6,
+    "n_below_0_2": 84,
+    "fusion_acc_below_0_2": 77.38
+  },
+  "vitamin_b12_54_genes": {
+    "Core B12 & 1-Carbon": {
+      "count": 14,
+      "core_reactome": 4,
+      "examples": "MMAB, MMUT, MTR, MTRR, TCN1/2, CBLIF, MTHFR"
+    },
+    "Inflammation & Cytokines": {
+      "count": 14,
+      "examples": "TNF, IL1B, IL6, IFNG, NFKB1/2, CRP, SAA1\u20134"
+    },
+    "Insulin, Oxidative Stress & Blood": {
+      "count": 12,
+      "examples": "INS, INSR, SOD1\u20133, HBA1, HBB, ALB, MPO"
+    },
+    "Coagulation & Fibrinolysis": {
+      "count": 8,
+      "examples": "F2, F7, FGA/B/G, PLAT, PLG, SERPINE1"
+    },
+    "Lipoproteins & Cholesterol": {
+      "count": 6,
+      "examples": "APOA1, APOB, APOE, LDLR, ABCA1, SCARB1"
+    }
+  }
+}

@@ -2,12 +2,12 @@
 
 **Transparent, reproducible, non-black-box-LLM mapping of biological pathways onto the human Reactome hierarchy.**
 
-PathwayMapper maps curated pathways from external databases (e.g., WikiPathways) or novel unannotated gene lists (e.g., RNA-seq modules / DEG clusters) onto Reactome's **Adaptive `M=10` Hierarchy** (123 balanced compartments across depths `L1–L4`) using two strictly independent, inspectable branches:
+PathwayMapper maps curated pathways from external databases (e.g., WikiPathways) or novel unannotated gene lists (e.g., RNA-seq modules / DEG clusters) onto Reactome's **Adaptive `M=10` Hierarchy** (123 balanced compartments across depths `L1–L4`) with **native multi-label output** (supporting pathways that span multiple biological branches) using two strictly independent, inspectable branches:
 
-1. **Branch 1 — Pathway Composition (`gene_list` only)**: 3-tier Approved HGNC gene normalization + HGNC `gene_group` gene-family enrichment + Human Gene Ontology (GO) annotations → multi-level `LinearSVC` + **Hierarchical Path Margin Fusion**.
-2. **Branch 2 — Pathway Semantics (`pathway_name` only, optional)**: Biomedical **`SapBERT`** (`cambridgeltl/SapBERT-from-PubMedBERT-fulltext`) adapted with a lightweight **PK-Batched Contrastive LoRA** adapter (layers 8–11, `r=8`, 98K trainable params = 0.09%) → multi-level `LinearSVC` + **Hierarchical Path Margin Fusion** + Zero-Shot hierarchy-text alignment. Automatically bypassed (`w_gene = 1.0`) when `pathway_name` is empty or generic.
+1. **Branch 1 — Pathway Composition (`gene_list` only)**: 3-tier Approved HGNC gene normalization + HGNC `gene_group` gene-family enrichment + Human Gene Ontology (GO) annotations → unique-pathway multi-label `OneVsRestClassifier(LinearSVC)` + **Hierarchical Path Margin Fusion**.
+2. **Branch 2 — Pathway Semantics (`pathway_name` only, optional)**: Biomedical **`SapBERT`** (`cambridgeltl/SapBERT-from-PubMedBERT-fulltext`) adapted with a lightweight **PK-Batched Contrastive LoRA** adapter (layers 8–11, `r=8`, 98K trainable params = 0.09%) → unique-pathway multi-label `OneVsRestClassifier(LinearSVC)` + **Hierarchical Path Margin Fusion** + Zero-Shot hierarchy-text alignment. Automatically bypassed (`w_gene = 1.0`) when `pathway_name` is empty or generic.
 
-Both branches are combined via **transparent late fusion** alongside an **exact Gene-Set Jaccard Redundancy Filter** and a **length-aware 3-tier Biological Fitness Gate** (`FIT_CONFIDENT` / `FIT_UNKNOWN` / `UNFITTABLE`) calibrated on active-Reactome random gene lists — leaving every piece of evidence transparent so the researcher retains the final decision.
+Both branches are combined via **transparent dynamic late fusion** with **2D Platt sigmoid calibration** (`[z_path, raw_leaf_margin]`) and **High-Confidence Distinct-Branch Split Rescue**, alongside an **exact Gene-Set Jaccard Redundancy Filter** and a **length-aware 3-tier Biological Fitness Gate** (`FIT_CONFIDENT` / `FIT_UNKNOWN` / `UNFITTABLE`) calibrated on active-Reactome random gene lists — leaving every piece of evidence transparent so the researcher retains the final decision.
 
 ---
 
@@ -24,7 +24,7 @@ flowchart TD
     NAME_CHK -- Yes --> B2["Branch 2 (pathway_name)\nSapBERT + Epoch-6 PK-LoRA + Hierarchical Path Fusion"]
     NAME_CHK -- "Empty / Generic" --> BYPASS["Branch 2 Inactive (w_gene = 1.0, w_name = 0.0)"]
 
-    B1 --> FUSE["Confidence-Gated Dynamic Late Fusion\n+ Calibrated Softmax Posteriors + Agreement Audit"]
+    B1 --> FUSE["Confidence-Gated Dynamic Late Fusion\n+ 2D Platt Sigmoid Calibration & Distinct-Branch Split Rescue"]
     B2 --> FUSE
     BYPASS --> FUSE
 
@@ -43,40 +43,58 @@ flowchart TD
 - **Adaptive Hierarchy Depth (`M = 10`)**: Cutting Reactome at a fixed deep level (`agg_level_4`) yields 569 sparse classes (median 3 pathways/class). `Adaptive M=10` walks upward from `level_4` to `level_1` and stops at the deepest compartment containing at least `10` unique human pathways, producing **123 balanced compartments** across depths `L1–L4` with **0 singletons** and **100% seen test classes**.
 - **Hierarchical Path Margin Fusion**: Fits separate `LinearSVC` classifiers at `agg_level_1`, `agg_level_2`, `agg_level_3`, and `Adaptive M=10` leaves, standardizes margins row-wise across depths, and computes a depth-normalized weighted average along each candidate's Reactome ancestor path.
 - **PK-Batched Contrastive Bi-Encoder LoRA**: Fine-tunes only the top 4 transformer layers (`8–11`, `query`/`value`) of `SapBERT` using class-balanced PK-batching (`0.45 * MultiPosInfoNCE(pathway ↔ hierarchy_text) + 0.55 * SupCon(siblings)`), boosting Zero-Shot alignment by **`+27.8%`** (`agg_level_1`) and non-Disease exact accuracy by **`+2.97%`** while shrinking the train–val generalization gap (`+13.1% → +8.4%`).
-- **Length-Aware Biological Fitness Gate**: Combines absolute Branch 1 margins (`raw_leaf_margin`, `raw_l1_margin`), centroid cosine (`max_centroid_cos`), `max_jaccard`, classifier-independent **Internal GO-BP Coherence** (`go_modal_share`, `go_pairwise_jaccard`), `log(1 + n_genes)`, and name-neutral cross-branch domain consistency (`l1_consistency ∈ {-1, 0, +1}`). Calibrated strictly on **Tier-1 Reactome-Pool `[4, 32]`** random gene lists (100% active Reactome genes).
+- **Native Multi-Label OvR & 2D Platt Calibration (v2.0)**: Reactome contains `41` human pathways that legitimately belong to `2–7` `Adaptive M=10` compartments (`21` span 2 `Level-1` domains). Training `OneVsRestClassifier(LinearSVC)` strictly on unique `pathway_id`s (`N = 2,018`) eliminates contradictory negative labels, lifting Dual-Branch Top-1 Any-Hit to **`80.06%`** (`0.8658` `hF1`), while inner-val **2D Platt sigmoid calibration** (`[z_path, raw_leaf_margin]`) + **Distinct-Branch Split Rescue** enables clean multi-compartment assignments tagged `[Gene+Name]`, `[Gene-Driven]`, or `[Name-Driven]` (see [multilabel_mapping_plan.md](multilabel_mapping_plan.md)).
+- **Length-Aware Biological Fitness Gate**: Combines absolute Branch 1 margins (`raw_leaf_margin`, `raw_l1_margin`), centroid cosine (`max_centroid_cos`), `max_jaccard`, classifier-independent **Internal GO-BP Coherence** (`go_modal_share`, `go_pairwise_jaccard`), `log(1 + n_genes)`, and set-aware cross-branch domain consistency (`l1_consistency ∈ {-1, 0, +1}`). Calibrated strictly on **Tier-1 Reactome-Pool `[4, 32]`** random gene lists (100% active Reactome genes).
 
 ---
 
 ## Verified Benchmark Results
 
-All branch and fusion results below are evaluated on the **exact same leak-free Stratified Pathway Split** (`1,762` train pairs / `327` held-out test pairs, `0` `pathway_id` overlap, `100%` seen `Adaptive M=10` compartments).
+All branch and fusion results below are evaluated on the **exact same leak-free Stratified Pathway Split** (`2,018` unique human Reactome pathways → `1,702` train / `316` held-out test unique pathways; `0` `pathway_id` overlap, `100%` seen `Adaptive M=10` compartments).
 
-### 1. Branch 1 vs. Branch 2 vs. Dual-Branch Late Fusion
+### 1. Branch 1 (`gene_list`) Apples-to-Apples Baselines (`Adaptive M=10`, 123 Classes, `N = 316`)
 
-| Target / Operating Regime | Branch 1 (`gene_list` only) | Branch 2 (`pathway_name` LoRA) | Best Dual-Branch Fusion | Gain over Best Single Branch |
+| Branch 1 Method (`gene_list` only) | Top-1 Any-Hit | Top-5 Any-Hit | Tree `hF1` |
+|---|---:|---:|---:|
+| **Hypergeometric ORA (Fisher's Exact)** *(classical baseline)* | 38.61% | 62.34% | 0.4709 |
+| **TF-IDF Gene kNN** *(lexical only)* | 43.35% | 62.03% | 0.5080 |
+| **Compact Bio-MLP** *(SVD-256, 43K params)* | 49.85% | 72.78% | 0.5879 |
+| **Raw HGNC LinearSVC OvR** *(no GO / families)* | 51.27% | 70.57% | 0.5838 |
+| **Bio-Enriched LinearSVC OvR + Path Fusion (Final)** | **56.01%** (+17.4% vs. ORA) | **81.65%** | **0.6230** |
+
+### 2. Branch 1 vs. Branch 2 vs. Dual-Branch Late Fusion (Native Multi-Label OvR, `N = 316`)
+
+| Target / Operating Regime | Branch 1 (`gene_list` OvR) | Branch 2 (`pathway_name` LoRA OvR) | Dual-Branch Late Fusion | Gain over Best Single Branch |
 |---|---:|---:|---:|---:|
-| **`agg_level_1` (29 domains, `N=320`)** | 65.00% Acc | 86.25% Acc | **87.81% Acc / 0.869 WF1 (99.1% Top-5)** | **+1.56% Acc / +0.014 WF1** |
-| **`Adaptive M=10` (123) — Full Curated** | 54.13% / 0.610 `hF1` | 72.78% / 0.837 `hF1` | **76.45% Acc / 0.746 WF1 / 0.853 `hF1`** | **+3.67% Acc / +0.044 WF1** |
-| **`Adaptive M=10` — Keyword-Masked Names** | 54.13% / 0.610 `hF1` | 63.61% / 0.747 `hF1` | **70.64% Acc / 0.798 `hF1` / 82.9% L1** | **+7.03% Acc / +0.051 `hF1`** |
-| **`Adaptive M=10` — Missing / Empty Name** | 54.13% / 0.610 `hF1` | *(inactive)* | **54.13% Acc / 0.610 `hF1`** *(auto fallback)* | Exact Branch 1 preservation |
-| **`Adaptive M=10` — 40% Gene Dropout** | 52.29% / 0.577 `hF1` | 72.78% / 0.837 `hF1` | **77.06% Acc / 0.748 WF1 / 0.855 `hF1`** | **+4.28% Acc** |
-| **No-Disease `Adaptive M=10` (28 domains)** | 50.42% / 0.579 `hF1` | 71.19% / 0.805 `hF1` | **74.58% Acc / 0.728 WF1 / 0.825 `hF1`** | **+3.39% Acc / +0.020 `hF1`** |
+| **`agg_level_1` (29 domains)** | 65.19% | 87.03% | **89.56% Acc (99.1% Top-5)** | **+2.53%** |
+| **`Adaptive M=10` (123) — Full Curated** | 56.01% | 75.95% | **80.06% Acc / 0.866 `hF1`** | **+4.11%** |
+| **`Adaptive M=10` — Keyword-Masked Names** | 56.01% | 66.77% | **73.10% Acc / 0.799 `hF1`** | **+6.33%** |
+| **`Adaptive M=10` — Missing / Empty Name** | 56.01% | *(inactive)* | **56.01% Acc** *(auto fallback)* | Exact Branch 1 preservation |
+| **`Adaptive M=10` — 40% Gene Dropout** | 50.32% | 75.95% | **80.38% Acc** | **+4.43%** |
+| **No-Disease `Adaptive M=10` (28 domains)** | 57.96% | 75.22% | **77.88% Acc** | **+2.66%** |
 
-- **Branch Consensus Accuracy**: When Branch 1 and Branch 2 independently predict the same `Adaptive M=10` compartment (`EXACT_AGREE`, `47.1%` of test pathways), exact accuracy reaches **`96.1%`** (`0.97` `hF1`, `99.0%` Top-5).
+- **Branch Consensus Accuracy**: When Branch 1 and Branch 2 independently predict the same `Adaptive M=10` compartment (`EXACT_AGREE`), exact accuracy reaches **`96.1%`** (`0.97` `hF1`, `99.0%` Top-5).
+- **Low-Overlap Generalization Audit**: On the `n = 84` (`26.6%`) held-out test pathways whose maximum gene-set Jaccard overlap against any training pathway is `< 0.20`, Dual-Branch Fusion still achieves **`77.38%` Top-1 Any-Hit**.
 
-### 2. Tier-1 Reactome-Pool Random Gene-List Fitness Gate (`N = 327` Real vs. `N = 150` Tier-1 Random `[4, 32]`)
+### 3. Native Multi-Label OvR & Split Rescue Modes (`N = 316` Unique Held-Out Pathways)
 
-| Scorer | ROC-AUC | PR-AUC (Random) | `tau_95` Random TPR / Real FPR | `tau_98` (`--strict`) Random TPR / Real FPR |
-|---|---:|---:|---:|---:|
-| Best Single Metric (`raw_leaf_margin < -0.49`) | 0.9459 | 0.8672 | 89.3% / 15.0% | — |
-| **Gene-Only Length-Aware Fitness (7 features)** | **0.9895** | **0.9799** | 90.0% / **3.36%** (`τ=0.315`) | **95.3%** / **3.98%** (`τ=0.420`) |
-| **Dual-Branch Length-Aware Fitness (8 features)** | **0.9904** | **0.9814** | **94.0%** / **2.75%** (`τ=0.289`) | **95.3%** / **4.28%** (`τ=0.490`) |
+| Mode (Unique-Pathway OvR + 2D Platt `[z_path, raw_leaf]`) | Top-1 Any-Hit | Subset Exact | Sample-F1 | Multi-Label `hF1` | Avg Card. | Multi-Branch Recall (`\|Y\|>=2`) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Branch 1 OvR Multi-Label (`gene_list`, `tau=0.35`)** | **56.01%** (+1.9%) | 54.75% | **0.5601** | **0.6258** | 1.02 | 22.2% |
+| **Branch 2 OvR Multi-Label (`pathway_name`, `tau=0.40`)** | **75.95%** (+3.2%) | 70.25% | 0.7484 | 0.8364 | 1.07 | 33.3% |
+| **Dual-Branch OvR Top-1 (`--single-label`)** | **80.06%** (+4.5%) | **78.48%** | **0.7954** | **0.8658** | 1.00 | 27.8% |
+| **Dual-Branch Multi-Label (Strict `tau=0.40`)** | **80.06%** | 74.37% | 0.7855 | 0.8559 | 1.07 | 33.3% |
+| **Dual-Branch Multi-Label + Split Rescue (Default CLI)** | **80.06%** | 67.09% | 0.7691 | 0.8271 | 1.19 | **38.9%** |
 
-- Inside the Dual-Branch **`FIT_CONFIDENT`** tier (`55.1%` of held-out test pathways), mapping reaches **`90.0%` Exact Accuracy, `0.941` `hF1`, `96.7%` `Level1_Acc`, and `97.2%` Top-5**, while **`99.3%`** of mismatched-name Tier-1 random gene lists are flagged as `UNFITTABLE` (`94.0%`) or `FIT_UNKNOWN` (`5.3%`).
+### 4. Tier-1 Reactome-Pool Random Gene-List Fitness Gate (`N = 316` Real vs. `N = 150` Tier-1 Random `[4, 32]`)
 
-### 3. External Cross-Database Validation (WikiPathways CC0 1.0, `N = 959` Human Pathways)
+- Calibrated in `models/fitness_thresholds.json` (`v2.0_multilabel_ovr`): **`0.9898` ROC-AUC** (Gene-Only) and **`0.9892` ROC-AUC** (Dual-Branch, `90.7%` mismatched random rejected as `UNFITTABLE` and **`0.0%`** misclassified as `FIT_CONFIDENT`, at `2.85%` real FPR; `2.7%` no-name random reach `FIT_CONFIDENT`; `--strict`: `95.3%` random TPR @ `4.75%` real FPR).
+- Inside the Dual-Branch **`FIT_CONFIDENT`** tier (`n = 186`, `58.9%` of held-out test pathways), mapping reaches **`91.4%` Top-1 Any-Hit, `0.944` `hF1`, `95.7%` `Level1_Acc`, and `98.4%` Top-5**.
+
+### 5. External Cross-Database Validation (WikiPathways CC0 1.0, `N = 959` Human Pathways)
 - Flagged **16 `REDUNDANT_HIGH`** and **88 `OVERLAP_MODERATE`** cross-database duplicates with Reactome (e.g., `WP4506` *Tyrosine metabolism and related disorders* ↔ Reactome *Tyrosine catabolism*, `J = 1.00`; `WP477` *Cytoplasmic ribosomal proteins* ↔ Reactome *Peptide chain elongation*, `J = 0.835`).
 - Distributed cleanly across fitness tiers: **`33.6%` (`322`) `FIT_CONFIDENT`**, **`48.0%` (`460`) `FIT_UNKNOWN`**, and **`18.5%` (`177`) `UNFITTABLE`**.
+- Predicted multiplicity: **`90.3%`** (`866`) 1-label, **`9.5%`** (`91`) 2-label, **`0.2%`** (`2`) 3-label (`mean cardinality = 1.10`).
 
 ---
 
@@ -152,18 +170,23 @@ pathwaymapper my_pathways.csv \
 
 # 5. Stricter 98%-cal-TPR unfittable threshold & custom Top-K
 pathwaymapper my_pathways.csv --strict --top-k 5 --pdf
+
+# 6. Native multi-label controls (multi-label with max=3 & Branch-Split Rescue is ON by default)
+pathwaymapper my_pathways.csv --max-labels 2 --label-threshold 0.45 --pdf
+pathwaymapper my_pathways.csv --no-branch-rescue --pdf     # strict fused probability only
+pathwaymapper my_pathways.csv --single-label --pdf         # force strict Top-1 output
 ```
 
 ### What Every Report Contains
-1. **Executive Summary**: KPI counts (`FIT_CONFIDENT`, `FIT_UNKNOWN`, `UNFITTABLE`, empty-name count, redundancy alerts), full summary table across all input pathways, and mapped Reactome Level-1 domain distribution.
+1. **Executive Summary**: KPI counts (`FIT_CONFIDENT`, `FIT_UNKNOWN`, `MULTI-LABEL`, `UNFITTABLE`, empty-name count, redundancy alerts), full summary table showing all assigned compartments with provenance tags (`[Gene+Name]`, `[Gene-Driven]`, `[Name-Driven]`), and mapped Reactome Level-1 domain distribution.
 2. **Per-Pathway Detailed Profiles**:
-   - Decision & Fitness Score, HGNC normalization stats, biological fit signals, exact Gene-Set Jaccard redundancy check, dynamic branch weights (`w_gene / w_name`), and top Branch 1 supporting genes / HGNC families / GO terms.
-   - **Top-10 Most Similar Reactome Pathways** and **Top-10 `Adaptive M=10` Compartments** separately for **Branch 1 (`gene_list`)**, **Branch 2 (`pathway_name`)**, and **Combined Dual-Branch**, each annotated with its `M=10` compartment path, depth (`L1–L4`), path margin `z`, and calibrated fit probability.
+   - Decision & Fitness Score, **Assigned Adaptive `M=10` Compartments (`1..K`)** with per-branch 2D Platt probabilities, HGNC normalization stats, biological fit signals, exact Gene-Set Jaccard redundancy check, dynamic branch weights (`w_gene / w_name`), and top Branch 1 supporting genes / HGNC families / GO terms.
+   - **Top-10 Most Similar Reactome Pathways** and **Top-10 `Adaptive M=10` Compartments** separately for **Branch 1 (`gene_list`)**, **Branch 2 (`pathway_name`)**, and **Combined Dual-Branch**, each annotated with its `M=10` compartment path, depth (`L1–L4`), path margin `z`, calibrated `P_fit`, and assignment status.
 
 See sample outputs generated from 10 random human WikiPathways (CC0 1.0):
-- Markdown: [reports/wikipathways_10_sample_report.md](reports/wikipathways_10_sample_report.md)
-- Landscape PDF: [reports/wikipathways_10_sample_report.pdf](reports/wikipathways_10_sample_report.pdf)
-- Summary CSV: [reports/wikipathways_10_sample_summary.csv](reports/wikipathways_10_sample_summary.csv)
+- **v2 Native Multi-Label**: [Markdown](reports/wikipathways_10_sample_report_v2.md) | [Landscape PDF](reports/wikipathways_10_sample_report_v2.pdf) | [Summary CSV](reports/wikipathways_10_sample_summary_v2.csv)
+- **v1 Single-Label Baseline**: [Markdown](reports/wikipathways_10_sample_report.md) | [Landscape PDF](reports/wikipathways_10_sample_report.pdf) | [Summary CSV](reports/wikipathways_10_sample_summary.csv)
+- **Project Slide Deck (v3, EGM-Audited)**: [PowerPoint / Google Slides (.pptx)](slide_decks/PathwayMapper_Project_Deck_v3.pptx) | [Presentation PDF](slide_decks/PathwayMapper_Project_Deck_v3.pdf)
 
 ---
 
@@ -179,8 +202,12 @@ pathwaymapper/
 │   └── report.py                             # Markdown, Landscape PDF (reportlab) & summary CSV generators
 ├── models/
 │   ├── pathway_name_lora_adapter/            # Trained Epoch-6 SapBERT PK-LoRA weights (387 KB)
-│   └── fitness_thresholds.json               # Calibrated Tier-1 length-aware fitness weights & cutoffs
-├── reports/                                  # Sample WikiPathways CC0 reports (.md, .pdf, .csv)
+│   ├── multilabel_config.json                # Calibrated v2.0 2D Platt sigmoid & split-rescue config
+│   └── fitness_thresholds.json               # Calibrated v2.0 Tier-1 length-aware fitness cutoffs
+├── tests/
+│   └── test_multilabel.py                    # Automated v2 multi-label, single-label & CLI tests
+├── reports/                                  # Sample WikiPathways CC0 reports (v1 & v2 .md, .pdf, .csv)
+├── slide_decks/                              # Project presentation decks (v1–v3 .pptx, .pdf, benchmark & plot scripts)
 ├── reactome_data.csv                         # Clean HGNC human Reactome dataset (2,136 rows / 2,018 pathways)
 ├── train_set.csv / test_set.csv              # Baseline partition datasets
 ├── random_pathways_benchmark.csv             # 300 seeded Tier-1 Reactome-Pool [4, 32] random lists (150 cal / 150 test)
@@ -199,7 +226,8 @@ pathwaymapper/
 ├── accuracy_improvement_plan.md              # Branch 1 methodology & observed results
 ├── pathway_name_encoder_plan.md              # Branch 2 methodology & observed results
 ├── dual_branch_fusion_plan.md                # Phase 4 methodology & observed results
-└── random_pathway_fitness_threshold_plan.md  # Fitness threshold calibration methodology & observed results
+├── random_pathway_fitness_threshold_plan.md  # Fitness threshold calibration methodology & observed results
+└── multilabel_mapping_plan.md                # v2 Native Multi-Label OvR methodology & v1-vs-v2 benchmarks
 ```
 
 ---

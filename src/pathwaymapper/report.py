@@ -1,4 +1,4 @@
-"""Structured Markdown & CSV report generator for PathwayMapper."""
+"""Structured Markdown, Landscape PDF & CSV report generator for PathwayMapper v2 (Native Multi-Label)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def _esc(text: str) -> str:
 
 def _fmt_pathway_table(rows: list[dict[str, Any]], sim_label: str) -> list[str]:
     lines = [
-        f"| Rank | Reactome Pathway ID | Reference Pathway Name | {sim_label} | Gene Jaccard (Shared) | Adaptive M=10 Compartment | Depth | M=10 Fit (z / Prob) |",
+        f"| Rank | Reactome Pathway ID | Reference Pathway Name | {sim_label} | Gene Jaccard (Shared) | Adaptive M=10 Compartment | Depth | M=10 Fit (z / P_fit) |",
         "|---:|---|---|---:|---:|---|---:|---:|",
     ]
     for r in rows:
@@ -31,16 +31,24 @@ def _fmt_pathway_table(rows: list[dict[str, Any]], sim_label: str) -> list[str]:
 
 def _fmt_compartment_table(rows: list[dict[str, Any]], sim_label: str) -> list[str]:
     lines = [
-        f"| Rank | Adaptive M=10 Compartment | Depth | Path Margin (z) | Fit Prob | Nearest Reactome Pathway in Compartment ({sim_label}) |",
-        "|---:|---|---:|---:|---:|---|",
+        f"| Rank | Adaptive M=10 Compartment | Depth | Path Margin (z) | P_fit (2D Platt) | Assigned | Nearest Reactome Pathway in Compartment ({sim_label}) |",
+        "|---:|---|---:|---:|---:|:---:|---|",
     ]
     for r in rows:
+        flag = "**YES**" if r.get("is_assigned") else "—"
         lines.append(
             f"| {r['rank']} | {_esc(r['compartment_path'])} | L{r['depth']} | "
-            f"{r['path_z']:+.2f} | {r['fit_prob']:.1%} | "
+            f"{r['path_z']:+.2f} | {r['fit_prob']:.1%} | {flag} | "
             f"`{r['nearest_ref_id']}` {_esc(r['nearest_ref_name'])} ({r['nearest_ref_sim']:.3f}) |"
         )
     return lines
+
+
+def _mode_banner_str(result: dict[str, Any]) -> str:
+    if result.get("multi_label_mode", True):
+        rescue_str = "Branch-Split Rescue ON" if result.get("branch_split_rescue", True) else "Strict Fused Only"
+        return f"NATIVE MULTI-LABEL (max={result.get('max_labels', 3)}, tau={result.get('label_threshold', 0.40):.2f}, {rescue_str})"
+    return "SINGLE-LABEL (Top-1 Forced)"
 
 
 def render_markdown_report(result: dict[str, Any]) -> str:
@@ -50,11 +58,12 @@ def render_markdown_report(result: dict[str, Any]) -> str:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     lines: list[str] = [
-        "# PathwayMapper — Automated Reactome Hierarchy Mapping Report",
+        "# PathwayMapper v2 — Automated Reactome Hierarchy Mapping Report",
         "",
         f"- **Generated**: {now}",
         f"- **Input CSV**: `{result['input_csv']}`",
-        f"- **Architecture**: Transparent Dual-Branch Late Fusion (Branch 1: HGNC + `gene_group` + Human GO `LinearSVC` Path Fusion | Branch 2: `SapBERT` + Epoch-6 PK-LoRA `LinearSVC` Path Fusion | Zero black-box LLMs)",
+        f"- **Architecture**: Transparent Native Multi-Label Dual-Branch Late Fusion (Branch 1: HGNC + `gene_group` + Human GO OvR `LinearSVC` Path Fusion | Branch 2: `SapBERT` + Epoch-6 PK-LoRA OvR `LinearSVC` Path Fusion | 2D Platt Sigmoid Calibration | Zero black-box LLMs)",
+        f"- **Assignment Mode**: `{_mode_banner_str(result)}`",
         f"- **Fitness Gate Mode**: `{'STRICT (98% cal. random TPR)' if result['strict_mode'] else 'STANDARD (95% cal. random TPR)'}` calibrated on Tier-1 Reactome-Pool random gene lists (`models/fitness_thresholds.json`)",
         "",
         "---",
@@ -66,13 +75,14 @@ def render_markdown_report(result: dict[str, Any]) -> str:
         f"| **Total Input Pathways** | {s['total_pathways']} | 100.0% |",
         f"| **Fitted — Confident (`FIT_CONFIDENT`)** | {s['fitted_confident']} | {s['fitted_confident'] / total:.1%} |",
         f"| **Fitted — Uncertain / Review (`FIT_UNKNOWN`)** | {s['fitted_unknown_review']} | {s['fitted_unknown_review'] / total:.1%} |",
+        f"| **Multi-Label Fitted (`>= 2` Compartments)** | {s['multi_label_assigned']} | {s['multi_label_assigned'] / total:.1%} |",
         f"| **Discarded — Out-of-Hierarchy (`UNFITTABLE`)** | {s['discarded_unfittable']} | {s['discarded_unfittable'] / total:.1%} |",
         f"| Missing / Unannotated `pathway_name` (Gene-Only Fallback) | {s['missing_name_count']} | {s['missing_name_count'] / total:.1%} |",
         f"| Redundancy Alerts (`REDUNDANT_HIGH` / `OVERLAP_MODERATE`) | {s['redundant_high_count']} / {s['overlap_moderate_count']} | {(s['redundant_high_count'] + s['overlap_moderate_count']) / total:.1%} |",
         "",
         "### Summary Table — All Input Pathways",
         "",
-        "| # | Input Pathway Name | Genes (HGNC) | Fitness Status | Fitness Score | Branch Agreement | Redundancy | Fitted Adaptive M=10 Compartment | Combined Fit Prob | Weights (G / N) |",
+        "| # | Input Pathway Name | Genes (HGNC) | Fitness Status | Fitness Score | Branch Agreement | Redundancy | Assigned Adaptive M=10 Compartment(s) | Top-1 P_fit | Weights (G / N) |",
         "|---:|---|---:|---|---:|---|---|---|---:|---|",
     ]
 
@@ -87,14 +97,20 @@ def render_markdown_report(result: dict[str, Any]) -> str:
             f"{p['w_gene']:.2f} / {p['w_name']:.2f} |"
         )
 
-    # Domain rollup for fitted pathways
-    fitted_domains = pd.Series([p["top1_level1_domain"] for p in result["pathways"] if p["fitness_tier"] != "UNFITTABLE"]).value_counts()
-    if len(fitted_domains) > 0:
+    # Domain rollup across ALL assigned compartments of fitted pathways
+    all_assigned_domains = [
+        a["level1_domain"]
+        for p in result["pathways"]
+        if p["fitness_tier"] != "UNFITTABLE"
+        for a in p["assigned_compartments"]
+    ]
+    if all_assigned_domains:
+        fitted_domains = pd.Series(all_assigned_domains).value_counts()
         lines += [
             "",
-            "### Mapped Level-1 Reactome Domain Distribution (Fitted Pathways)",
+            "### Mapped Level-1 Reactome Domain Distribution (All Assigned Compartments)",
             "",
-            "| Reactome Level-1 Domain | Fitted Pathways |",
+            "| Reactome Level-1 Domain | Assigned Compartment Hits |",
             "|---|---:|",
         ]
         for dom, cnt in fitted_domains.items():
@@ -112,11 +128,25 @@ def render_markdown_report(result: dict[str, Any]) -> str:
         title_name = _esc(p["input_name"]) if p["has_informative_name"] else "Unannotated Gene Set (Empty Pathway Name)"
         red = p["redundancy"]
         sig = p["signals"]
+
+        if p["fitness_tier"] == "UNFITTABLE":
+            comp_block = [
+                f"- **Assigned Compartments**: `DISCARDED` (top tentative: `{p['top1_compartment_path']}`, Combined Path z = `{p['top1_combined_z']:+.2f}`, P_fit = `{p['top1_combined_prob']:.1%}`)"
+            ]
+        else:
+            comp_block = [f"- **Assigned Adaptive M=10 Compartments (`{p['assigned_count']}`)**:"]
+            for a in p["assigned_compartments"]:
+                b2_part = f", P_name=`{a['b2_prob']:.1%}`" if p["has_informative_name"] else ""
+                comp_block.append(
+                    f"  - `[{a['rank']}]` **`{a['compartment_path']}`** (`L{a['depth']}`, **`{a['provenance']}`**) — "
+                    f"P_comb=`{a['comb_prob']:.1%}`, z=`{a['comb_z']:+.2f}`, P_gene=`{a['b1_prob']:.1%}`{b2_part}"
+                )
+
         lines += [
             f"### Pathway {p['index']}: {title_name}",
             "",
             f"- **Decision**: **`{p['fitness_tier']}`** | **Fitness Score**: `{p['fitness_score']:.3f}` (cutoffs: `UNFITTABLE < {p['tau_unfit']:.3f}`, `FIT_CONFIDENT >= {p['tau_fit']:.3f}`)",
-            f"- **Fitted Compartment (Adaptive M=10)**: `{p['assigned_compartment']}` (Combined Path z = `{p['top1_combined_z']:+.2f}`, Calibrated Fit Prob = `{p['top1_combined_prob']:.1%}`)",
+            *comp_block,
             f"- **Gene Normalization**: `{p['hgnc_gene_count']}` Approved HGNC genes matched out of `{p['raw_gene_count']}` input tokens"
             + (f" (`{p['unmapped_gene_count']}` unmapped, e.g., `{', '.join(p['unmapped_sample'])}`)" if p["unmapped_gene_count"] > 0 else " (100% matched)"),
             f"- **Branch Agreement & Weights**: `{p['agreement']}` | `w_gene = {p['w_gene']:.2f}`, `w_name = {p['w_name']:.2f}`",
@@ -171,9 +201,11 @@ def render_markdown_report(result: dict[str, Any]) -> str:
 
 
 def save_summary_csv(result: dict[str, Any], out_csv: Path) -> None:
-    """Save machine-readable per-pathway summary table."""
+    """Save machine-readable per-pathway summary table including native multi-label fields."""
     rows = []
     for p in result["pathways"]:
+        assigned_paths = [a["compartment_path"] for a in p["assigned_compartments"]]
+        assigned_provs = [a["provenance"] for a in p["assigned_compartments"]]
         rows.append({
             "index": p["index"],
             "pathway_name": p["input_name"],
@@ -184,7 +216,11 @@ def save_summary_csv(result: dict[str, Any], out_csv: Path) -> None:
             "agreement": p["agreement"],
             "w_gene": round(p["w_gene"], 3),
             "w_name": round(p["w_name"], 3),
+            "assigned_count": p["assigned_count"],
+            "is_multi_label": p["is_multi_label"],
             "assigned_compartment": p["assigned_compartment"],
+            "assigned_compartments_all": " | ".join(assigned_paths),
+            "assigned_provenance": " | ".join(assigned_provs),
             "top1_level1_domain": p["top1_level1_domain"],
             "top1_depth": p["top1_depth"],
             "top1_combined_z": round(p["top1_combined_z"], 3),
@@ -204,7 +240,7 @@ def save_summary_csv(result: dict[str, Any], out_csv: Path) -> None:
 
 
 def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
-    """Render a clean, landscape publication-grade PDF report with wrapped tables and per-pathway Top-10 sections."""
+    """Render a clean, landscape publication-grade PDF report with native multi-label badges & Top-10 tables."""
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4, landscape
@@ -237,23 +273,20 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     LIGHT_BG = colors.HexColor("#F4F7FA")
     CARD_BG = colors.HexColor("#EEF3F8")
     GRID = colors.HexColor("#D5DCE4")
-    GREEN = colors.HexColor("#1E7E34")
-    AMBER = colors.HexColor("#B76E00")
-    RED = colors.HexColor("#B71C1C")
     MUTED = colors.HexColor("#5C6B7A")
 
     styles = getSampleStyleSheet()
-    st_title = ParagraphStyle("PMTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=16, leading=20, textColor=colors.white, alignment=0, spaceAfter=2)
-    st_sub = ParagraphStyle("PMSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, leading=11, textColor=colors.HexColor("#DCE6F2"))
+    st_title = ParagraphStyle("PMTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=15.5, leading=19, textColor=colors.white, alignment=0, spaceAfter=2)
+    st_sub = ParagraphStyle("PMSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.2, leading=10.8, textColor=colors.HexColor("#DCE6F2"))
     st_h1 = ParagraphStyle("PMH1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=12.5, leading=15, textColor=NAVY, spaceBefore=8, spaceAfter=5)
     st_h2 = ParagraphStyle("PMH2", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=10.5, leading=13, textColor=SLATE, spaceBefore=7, spaceAfter=3)
     st_h3 = ParagraphStyle("PMH3", parent=styles["Heading3"], fontName="Helvetica-Bold", fontSize=9.0, leading=11.5, textColor=NAVY, spaceBefore=6, spaceAfter=2.5, keepWithNext=True)
     st_meta = ParagraphStyle("PMMeta", parent=styles["Normal"], fontName="Helvetica", fontSize=8.0, leading=11.0, textColor=colors.HexColor("#1F2933"))
-    st_kpi = ParagraphStyle("PMKpi", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=14.5, alignment=1, textColor=colors.HexColor("#1F2933"))
-    st_cell = ParagraphStyle("PMCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.2, leading=9.2, textColor=colors.HexColor("#1F2933"))
+    st_kpi = ParagraphStyle("PMKpi", parent=styles["Normal"], fontName="Helvetica", fontSize=7.4, leading=13.5, alignment=1, textColor=colors.HexColor("#1F2933"))
+    st_cell = ParagraphStyle("PMCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.0, leading=9.0, textColor=colors.HexColor("#1F2933"))
     st_cell_r = ParagraphStyle("PMCellR", parent=st_cell, alignment=2)
     st_cell_c = ParagraphStyle("PMCellC", parent=st_cell, alignment=1)
-    st_hdr = ParagraphStyle("PMHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.3, leading=9.2, textColor=colors.white)
+    st_hdr = ParagraphStyle("PMHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.2, leading=9.0, textColor=colors.white)
     st_hdr_r = ParagraphStyle("PMHdrR", parent=st_hdr, alignment=2)
     st_hdr_c = ParagraphStyle("PMHdrC", parent=st_hdr, alignment=1)
 
@@ -268,6 +301,19 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         st = red["status"]
         col = "#B71C1C" if st == "REDUNDANT_HIGH" else ("#B76E00" if st == "OVERLAP_MODERATE" else "#5C6B7A")
         return f'<font color="{col}"><b>{html_escape(st)}</b></font> (J={red["max_jaccard"]:.2f})'
+
+    def _prov_html(prov: str) -> str:
+        col = "#0D9488" if prov == "Gene+Name" else ("#1D4ED8" if prov == "Name-Driven" else ("#7C3AED" if prov == "Gene-Driven" else "#334E68"))
+        return f'<font color="{col}"><b>[{html_escape(prov)}]</b></font>'
+
+    def _assigned_summary_html(p: dict[str, Any]) -> str:
+        if p["fitness_tier"] == "UNFITTABLE":
+            return f'<font color="#B71C1C"><b>DISCARDED</b></font> (tentative: {html_escape(p["top1_compartment_path"])})'
+        parts = []
+        for a in p["assigned_compartments"]:
+            prefix = f"<b>[{a['rank']}]</b> " if p["assigned_count"] > 1 else ""
+            parts.append(f"{prefix}{html_escape(a['compartment_path'])} {_prov_html(a['provenance'])}")
+        return "<br/>".join(parts)
 
     def _make_long_table(data: list[list[Any]], col_fracs: list[float]) -> LongTable:
         col_widths = [usable_w * f for f in col_fracs]
@@ -294,7 +340,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             Paragraph("Jaccard (Sh.)", st_hdr_r),
             Paragraph("Adaptive M=10 Compartment", st_hdr),
             Paragraph("Depth", st_hdr_c),
-            Paragraph("M=10 Fit (z / Prob)", st_hdr_r),
+            Paragraph("M=10 Fit (z / P)", st_hdr_r),
         ]
         body = [hdr]
         for r in rows:
@@ -316,21 +362,24 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             Paragraph("Adaptive M=10 Compartment", st_hdr),
             Paragraph("Depth", st_hdr_c),
             Paragraph("Path z", st_hdr_r),
-            Paragraph("Fit Prob", st_hdr_r),
+            Paragraph("P_fit", st_hdr_r),
+            Paragraph("Assigned", st_hdr_c),
             Paragraph(f"Nearest Reactome Pathway in Compartment ({html_escape(sim_label)})", st_hdr),
         ]
         body = [hdr]
         for r in rows:
             nearest = f"{r['nearest_ref_id']} — {r['nearest_ref_name']} ({r['nearest_ref_sim']:.3f})"
+            asgn = Paragraph('<font color="#0D9488"><b>YES</b></font>', st_cell_c) if r.get("is_assigned") else _p("—", st_cell_c)
             body.append([
                 _p(r["rank"], st_cell_c),
                 _p(r["compartment_path"], st_cell),
                 _p(f"L{r['depth']}", st_cell_c),
                 _p(f"{r['path_z']:+.2f}", st_cell_r),
                 _p(f"{r['fit_prob']:.1%}", st_cell_r),
+                asgn,
                 _p(nearest, st_cell),
             ])
-        return _make_long_table(body, [0.035, 0.42, 0.05, 0.065, 0.07, 0.36])
+        return _make_long_table(body, [0.03, 0.39, 0.045, 0.06, 0.065, 0.065, 0.345])
 
     def _draw_footer(canvas, doc_obj):
         canvas.saveState()
@@ -339,7 +388,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         canvas.line(margin, 0.34 * inch, page_w - margin, 0.34 * inch)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(MUTED)
-        canvas.drawString(margin, 0.21 * inch, f"PathwayMapper — Transparent Dual-Branch Reactome Report  |  Input: {Path(result['input_csv']).name}")
+        canvas.drawString(margin, 0.21 * inch, f"PathwayMapper v2 — Native Multi-Label Dual-Branch Reactome Report  |  Input: {Path(result['input_csv']).name}")
         canvas.drawRightString(page_w - margin, 0.21 * inch, f"Page {doc_obj.page}")
         canvas.restoreState()
 
@@ -351,12 +400,12 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     # Header Banner
     banner_tbl = Table(
         [[
-            Paragraph("PathwayMapper — Automated Reactome Hierarchy Mapping Report", st_title),
+            Paragraph("PathwayMapper v2 — Native Multi-Label Reactome Hierarchy Mapping Report", st_title),
         ], [
             Paragraph(
                 f"Generated: {now}  |  Input: {html_escape(Path(result['input_csv']).name)}  |  "
-                f"Mode: {'STRICT (98% cal. random TPR)' if result['strict_mode'] else 'STANDARD (95% cal. random TPR)'}  |  "
-                f"Branch 1 (HGNC+GO LinearSVC) + Branch 2 (SapBERT PK-LoRA LinearSVC)",
+                f"Assignment: {html_escape(_mode_banner_str(result))}  |  "
+                f"Fitness Gate: {'STRICT (98% TPR)' if result['strict_mode'] else 'STANDARD (95% TPR)'}",
                 st_sub,
             )
         ]],
@@ -372,17 +421,18 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     story.append(banner_tbl)
     story.append(Spacer(1, 8))
 
-    # Section 1: Executive Summary
+    # Section 1: Executive Summary (7-tile KPI bar)
     story.append(Paragraph("1. Executive Summary", st_h1))
     kpi_data = [[
-        Paragraph(f"<b>Total Input</b><br/><font size='12'>{s['total_pathways']}</font>", st_kpi),
-        Paragraph(f"<font color='#1E7E34'><b>FIT_CONFIDENT</b></font><br/><font size='12' color='#1E7E34'><b>{s['fitted_confident']}</b></font> ({s['fitted_confident']/total:.0%})", st_kpi),
-        Paragraph(f"<font color='#B76E00'><b>FIT_UNKNOWN (Review)</b></font><br/><font size='12' color='#B76E00'><b>{s['fitted_unknown_review']}</b></font> ({s['fitted_unknown_review']/total:.0%})", st_kpi),
-        Paragraph(f"<font color='#B71C1C'><b>UNFITTABLE (Discarded)</b></font><br/><font size='12' color='#B71C1C'><b>{s['discarded_unfittable']}</b></font> ({s['discarded_unfittable']/total:.0%})", st_kpi),
-        Paragraph(f"<b>Missing Name</b><br/><font size='12'>{s['missing_name_count']}</font> ({s['missing_name_count']/total:.0%})", st_kpi),
-        Paragraph(f"<b>Redundancy Alerts</b><br/><font size='12'>{s['redundant_high_count']} / {s['overlap_moderate_count']}</font> (High/Mod)", st_kpi),
+        Paragraph(f"<b>Total Input</b><br/><font size='11.5'>{s['total_pathways']}</font>", st_kpi),
+        Paragraph(f"<font color='#1E7E34'><b>FIT_CONFIDENT</b></font><br/><font size='11.5' color='#1E7E34'><b>{s['fitted_confident']}</b></font> ({s['fitted_confident']/total:.0%})", st_kpi),
+        Paragraph(f"<font color='#B76E00'><b>FIT_UNKNOWN</b></font><br/><font size='11.5' color='#B76E00'><b>{s['fitted_unknown_review']}</b></font> ({s['fitted_unknown_review']/total:.0%})", st_kpi),
+        Paragraph(f"<font color='#0D9488'><b>MULTI-LABEL</b></font><br/><font size='11.5' color='#0D9488'><b>{s['multi_label_assigned']}</b></font> ({s['multi_label_assigned']/total:.0%})", st_kpi),
+        Paragraph(f"<font color='#B71C1C'><b>UNFITTABLE</b></font><br/><font size='11.5' color='#B71C1C'><b>{s['discarded_unfittable']}</b></font> ({s['discarded_unfittable']/total:.0%})", st_kpi),
+        Paragraph(f"<b>Missing Name</b><br/><font size='11.5'>{s['missing_name_count']}</font> ({s['missing_name_count']/total:.0%})", st_kpi),
+        Paragraph(f"<b>Redundancy</b><br/><font size='11.5'>{s['redundant_high_count']} / {s['overlap_moderate_count']}</font> (Hi/Mod)", st_kpi),
     ]]
-    kpi_tbl = Table(kpi_data, colWidths=[usable_w / 6.0] * 6)
+    kpi_tbl = Table(kpi_data, colWidths=[usable_w / 7.0] * 7)
     kpi_tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), CARD_BG),
         ("BOX", (0, 0), (-1, -1), 0.6, GRID),
@@ -403,8 +453,8 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         Paragraph("Fitness", st_hdr_r),
         Paragraph("Agreement", st_hdr),
         Paragraph("Redundancy", st_hdr),
-        Paragraph("Fitted Adaptive M=10 Compartment", st_hdr),
-        Paragraph("Fit %", st_hdr_r),
+        Paragraph("Assigned Adaptive M=10 Compartment(s)", st_hdr),
+        Paragraph("Top1 P", st_hdr_r),
         Paragraph("W (G/N)", st_hdr_c),
     ]
     sum_rows = [sum_hdr]
@@ -418,20 +468,26 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             _p(f"{p['fitness_score']:.3f}", st_cell_r),
             _p(p["agreement"], st_cell),
             Paragraph(_red_html(p["redundancy"]), st_cell),
-            _p(p["assigned_compartment"], st_cell),
+            Paragraph(_assigned_summary_html(p), st_cell),
             _p(f"{p['top1_combined_prob']:.1%}", st_cell_r),
             _p(f"{p['w_gene']:.2f}/{p['w_name']:.2f}", st_cell_c),
         ])
-    story.append(_make_long_table(sum_rows, [0.026, 0.155, 0.050, 0.092, 0.050, 0.122, 0.122, 0.273, 0.050, 0.060]))
+    story.append(_make_long_table(sum_rows, [0.025, 0.145, 0.048, 0.088, 0.048, 0.132, 0.118, 0.288, 0.050, 0.058]))
 
-    fitted_domains = pd.Series([p["top1_level1_domain"] for p in result["pathways"] if p["fitness_tier"] != "UNFITTABLE"]).value_counts()
-    if len(fitted_domains) > 0:
-        dom_rows = [[Paragraph("Reactome Level-1 Domain", st_hdr), Paragraph("Fitted Pathways", st_hdr_r)]]
+    all_assigned_domains = [
+        a["level1_domain"]
+        for p in result["pathways"]
+        if p["fitness_tier"] != "UNFITTABLE"
+        for a in p["assigned_compartments"]
+    ]
+    if all_assigned_domains:
+        fitted_domains = pd.Series(all_assigned_domains).value_counts()
+        dom_rows = [[Paragraph("Reactome Level-1 Domain", st_hdr), Paragraph("Assigned Hits", st_hdr_r)]]
         for dom, cnt in fitted_domains.items():
             dom_rows.append([_p(dom, st_cell), _p(int(cnt), st_cell_r)])
         story.append(KeepTogether([
             Spacer(1, 8),
-            Paragraph("Mapped Level-1 Reactome Domain Distribution (Fitted Pathways)", st_h2),
+            Paragraph("Mapped Level-1 Reactome Domain Distribution (All Assigned Compartments)", st_h2),
             _make_long_table(dom_rows, [0.35, 0.12]),
         ]))
 
@@ -448,57 +504,68 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             f"(Jaccard={red['max_jaccard']:.3f}, Overlap={red['max_overlap_coef']:.3f}, Shared={red['shared_genes']})"
             if red["nearest_pid"] else "none (0 shared genes)"
         )
-        ev_str = html_escape(", ".join(p["b1_supporting_features"])) if p["b1_supporting_features"] else "none"
         unmap_str = (
             f" ({p['unmapped_gene_count']} unmapped: {html_escape(', '.join(p['unmapped_sample']))})"
             if p["unmapped_gene_count"] > 0 else " (100% matched)"
         )
+        b1_ev = html_escape(", ".join(p["b1_supporting_features"])) if p["b1_supporting_features"] else "none"
 
-        card_lines = [
-            f"<b>Decision:</b> {_tier_html(p['fitness_tier'])}  |  <b>Fitness Score:</b> {p['fitness_score']:.3f} "
-            f"(cutoffs: UNFITTABLE &lt; {p['tau_unfit']:.3f}, FIT_CONFIDENT &ge; {p['tau_fit']:.3f})  |  "
-            f"<b>Agreement:</b> {html_escape(p['agreement'])}  |  <b>Weights:</b> w_gene={p['w_gene']:.2f}, w_name={p['w_name']:.2f}",
-            f"<b>Fitted Adaptive M=10 Compartment:</b> {html_escape(p['assigned_compartment'])} "
-            f"(Combined Path z = {p['top1_combined_z']:+.2f}, Fit Prob = {p['top1_combined_prob']:.1%})",
-            f"<b>Genes (HGNC):</b> {p['hgnc_gene_count']}/{p['raw_gene_count']}{unmap_str}  |  "
-            f"<b>Fit Signals:</b> raw_leaf={sig['raw_leaf_margin']:+.2f}, raw_l1={sig['raw_l1_margin']:+.2f}, "
-            f"cent_cos={sig['max_centroid_cos']:.3f}, go_modal={sig['go_modal_share']:.2f}, go_pwj={sig['go_pairwise_jaccard']:.4f}",
-            f"<b>Redundancy:</b> {_red_html(red)} — nearest Reactome: {red_detail}",
-            f"<b>Top Branch 1 Supporting Evidence (Genes / Families / GO):</b> {ev_str}",
-        ]
-        card = Table([[Paragraph("<br/>".join(card_lines), st_meta)]], colWidths=[usable_w])
-        card.setStyle(TableStyle([
+        if p["fitness_tier"] == "UNFITTABLE":
+            assigned_meta_html = (
+                f"<b>Assigned Compartments:</b> <font color='#B71C1C'><b>DISCARDED</b></font> "
+                f"(top tentative: {html_escape(p['top1_compartment_path'])}, z={p['top1_combined_z']:+.2f}, P_fit={p['top1_combined_prob']:.1%})"
+            )
+        else:
+            ac_lines = []
+            for a in p["assigned_compartments"]:
+                b2_s = f", P_name={a['b2_prob']:.1%}" if p["has_informative_name"] else ""
+                ac_lines.append(
+                    f"&nbsp;&nbsp;<b>[{a['rank']}]</b> {html_escape(a['compartment_path'])} (L{a['depth']}) "
+                    f"{_prov_html(a['provenance'])} — P_comb={a['comb_prob']:.1%}, z={a['comb_z']:+.2f}, P_gene={a['b1_prob']:.1%}{b2_s}"
+                )
+            assigned_meta_html = f"<b>Assigned Adaptive M=10 Compartments ({p['assigned_count']}):</b><br/>" + "<br/>".join(ac_lines)
+
+        meta_html = (
+            f"<b>Decision:</b> {_tier_html(p['fitness_tier'])} &nbsp;|&nbsp; "
+            f"<b>Fitness Score:</b> {p['fitness_score']:.3f} (UNFITTABLE &lt; {p['tau_unfit']:.3f}, CONFIDENT &gt;= {p['tau_fit']:.3f}) &nbsp;|&nbsp; "
+            f"<b>Agreement:</b> {html_escape(p['agreement'])} &nbsp;|&nbsp; "
+            f"<b>Weights:</b> w_gene={p['w_gene']:.2f}, w_name={p['w_name']:.2f}<br/>"
+            f"{assigned_meta_html}<br/>"
+            f"<b>HGNC Genes:</b> {p['hgnc_gene_count']}/{p['raw_gene_count']}{unmap_str} &nbsp;|&nbsp; "
+            f"<b>Signals:</b> raw_leaf={sig['raw_leaf_margin']:+.2f}, raw_l1={sig['raw_l1_margin']:+.2f}, "
+            f"cent_cos={sig['max_centroid_cos']:.3f}, go_modal={sig['go_modal_share']:.2f}, go_pwJ={sig['go_pairwise_jaccard']:.4f}<br/>"
+            f"<b>Redundancy:</b> {_red_html(red)} — {red_detail}<br/>"
+            f"<b>Top Branch 1 Evidence:</b> {b1_ev}"
+        )
+        meta_tbl = Table([[Paragraph(meta_html, st_meta)]], colWidths=[usable_w])
+        meta_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), CARD_BG),
-            ("BOX", (0, 0), (-1, -1), 0.6, NAVY),
+            ("BOX", (0, 0), (-1, -1), 0.6, GRID),
             ("LEFTPADDING", (0, 0), (-1, -1), 7),
             ("RIGHTPADDING", (0, 0), (-1, -1), 7),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
-        story.append(card)
+        story.append(meta_tbl)
         story.append(Spacer(1, 5))
 
-        top_k = result["top_k"]
-        # Branch 1
-        story.append(Paragraph(f"{p['index']}.1 Branch 1 (gene_list) — Top-{top_k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
+        k = result["top_k"]
+        story.append(Paragraph(f"{p['index']}.1 Branch 1 (gene_list) — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
         story.append(_pathway_table_pdf(p["top10_gene_pathways"], "Bio-Cos"))
-        story.append(Paragraph(f"{p['index']}.1b Branch 1 (gene_list) — Top-{top_k} Adaptive M=10 Compartments", st_h3))
+        story.append(Paragraph(f"{p['index']}.1b Branch 1 (gene_list) — Top-{k} Adaptive M=10 Compartments", st_h3))
         story.append(_compartment_table_pdf(p["top10_gene_compartments"], "Bio-Cos"))
 
-        # Branch 2
         if p["has_informative_name"]:
-            story.append(Paragraph(f"{p['index']}.2 Branch 2 (pathway_name) — Top-{top_k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
+            story.append(Paragraph(f"{p['index']}.2 Branch 2 (pathway_name) — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
             story.append(_pathway_table_pdf(p["top10_name_pathways"], "Name Cos"))
-            story.append(Paragraph(f"{p['index']}.2b Branch 2 (pathway_name) — Top-{top_k} Adaptive M=10 Compartments", st_h3))
+            story.append(Paragraph(f"{p['index']}.2b Branch 2 (pathway_name) — Top-{k} Adaptive M=10 Compartments", st_h3))
             story.append(_compartment_table_pdf(p["top10_name_compartments"], "Name Cos"))
         else:
-            story.append(Paragraph(f"{p['index']}.2 Branch 2 (pathway_name) — Inactive", st_h3))
-            story.append(Paragraph("<i>pathway_name was empty or generic; Branch 2 was bypassed cleanly (w_gene = 1.00).</i>", st_meta))
+            story.append(Paragraph(f"{p['index']}.2 Branch 2 (pathway_name) — Inactive (Gene-Only Fallback, w_gene = 1.00)", st_h3))
 
-        # Combined
-        story.append(Paragraph(f"{p['index']}.3 Combined Dual-Branch — Top-{top_k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
+        story.append(Paragraph(f"{p['index']}.3 Combined Dual-Branch — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
         story.append(_pathway_table_pdf(p["top10_combined_pathways"], "Comb. Sim"))
-        story.append(Paragraph(f"{p['index']}.3b Combined Dual-Branch — Top-{top_k} Adaptive M=10 Compartments", st_h3))
+        story.append(Paragraph(f"{p['index']}.3b Combined Dual-Branch — Top-{k} Adaptive M=10 Compartments", st_h3))
         story.append(_compartment_table_pdf(p["top10_combined_compartments"], "Comb. Sim"))
 
     doc = SimpleDocTemplate(
@@ -507,8 +574,8 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         leftMargin=margin,
         rightMargin=margin,
         topMargin=margin,
-        bottomMargin=0.45 * inch,
-        title="PathwayMapper Reactome Mapping Report",
+        bottomMargin=0.48 * inch,
+        title="PathwayMapper v2 — Native Multi-Label Reactome Hierarchy Mapping Report",
         author="PathwayMapper",
     )
     doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)

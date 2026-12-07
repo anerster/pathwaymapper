@@ -892,42 +892,96 @@ def build_deck_v3():
     ], font_size=10.2, space_after=8)
 
     # =========================================================================
-    # SLIDE 20 — SUMMARY & FUTURE DIRECTIONS (PART 7) — High-contrast mint on navy!
+    # SLIDE 24 — SUMMARY & FINAL MODEL BENCHMARKS (PART 7)
     # =========================================================================
     s20 = prs.slides.add_slide(blank)
-    add_chrome(s20, "PART 7  |  SUMMARY", "Summary & Next Steps", 24,
+    add_chrome(s20, "PART 7  |  SUMMARY", "Summary & Final Held-Out Benchmarks", 24,
                "Deterministic domain engineering + lightweight biomedical NLP + multi-label calibration for reproducible pathway mapping.")
 
-    add_rect(s20, 0.55, 1.48, 6.75, 5.42, fill_color=C_NAVY, rounded=True)
-    add_rect(s20, 0.82, 1.68, 1.80, 0.05, fill_color=C_MINT)
-    add_textbox(s20, 0.82, 1.82, 6.20, 0.38, "Three Core Takeaways", font_size=17, bold=True, color=C_WHITE)
+    # Left: Three Core Takeaways (compact crisp navy panel)
+    add_rect(s20, 0.55, 1.48, 5.38, 5.42, fill_color=C_NAVY, rounded=True)
+    add_rect(s20, 0.80, 1.68, 1.65, 0.05, fill_color=C_MINT)
+    add_textbox(s20, 0.80, 1.82, 4.88, 0.36, "Three Core Takeaways", font_size=16.5, bold=True, color=C_WHITE)
 
     takeaways = [
-        ("1. Curated Bio-Enrichment Outperforms Standard ORA",
-         "HGNC normalization + protein families + Human GO + multi-label OvR beats Hypergeometric ORA by +17.4% (56.0% vs. 38.6% M=10; 65.2% L1) with directly inspectable feature weights."),
-        ("2. Dual-Branch Fusion & Split Rescue Capture Complex Biology",
-         "Combining gene composition with SapBERT PK-LoRA reaches 89.6% L1, 80.1% M=10 (0.866 hF1), 77.4% on low-overlap sets (J < 0.20), and rescues dual-domain sets like COVID-19 and p27."),
-        ("3. Calibrated Skepticism Keeps the Biologist in Control",
-         "The 0.990 ROC-AUC fitness gate keeps 0.0% of mismatched random sets from reaching FIT_CONFIDENT and surfaces full Top-10 evidence + tentative fits so curators make the final scientific call."),
+        ("1. Bio-Enrichment Outperforms ORA",
+         "HGNC normalization + protein families + Human GO + OvR beats Hypergeometric ORA by +17.4% (56.0% vs. 38.6% M=10; 65.2% L1) with inspectable linear weights."),
+        ("2. Dual-Branch Fusion & Split Rescue",
+         "Combining genes with SapBERT PK-LoRA hits 89.6% L1, 80.1% M=10 (0.866 hF1), 77.4% on low-overlap sets (J < 0.20), and rescues dual-domain pathways."),
+        ("3. Calibrated Skepticism for Curators",
+         "The 0.990 ROC-AUC fitness gate keeps 0.0% of mismatched random sets from FIT_CONFIDENT and surfaces Top-10 evidence + tentative fits for human sign-off."),
     ]
     for idx, (head, desc) in enumerate(takeaways):
-        ty = 2.32 + idx * 1.46
-        add_textbox(s20, 0.82, ty, 6.20, 0.32, head, font_size=12.6, bold=True, color=C_MINT)
-        add_textbox(s20, 0.82, ty + 0.35, 6.20, 1.00, desc, font_size=11.2, color=RGBColor(0xE2, 0xE8, 0xF0))
+        ty = 2.30 + idx * 1.46
+        add_textbox(s20, 0.80, ty, 4.88, 0.30, head, font_size=12.0, bold=True, color=C_MINT)
+        add_textbox(s20, 0.80, ty + 0.33, 4.88, 1.02, desc, font_size=10.4, color=RGBColor(0xE2, 0xE8, 0xF0))
 
-    add_rect(s20, 7.52, 1.48, 5.26, 3.72, fill_color=C_WHITE, line_color=C_BORDER, rounded=True)
-    add_rect(s20, 7.52, 1.48, 5.26, 0.42, fill_color=C_TEAL)
-    add_textbox(s20, 7.72, 1.55, 4.86, 0.28, "FUTURE DIRECTIONS", font_size=11.8, bold=True, color=C_WHITE)
-    add_bullets(s20, 7.72, 2.06, 4.86, 3.02, [
-        ("Curator Benchmark on WikiPathways: ", "Quantitatively score multi-label precision against Reactome–WikiPathways cross-references & blinded expert curation."),
-        ("Optional --no-disease CLI Mode: ", "Pure physiological mapping for healthy-tissue RNA-seq (lifts gene-only M=10 accuracy from 56.0% → 58.0% across 28 physiological domains)."),
-        ("Ecosystem & Ortholog Support: ", "Interactive web UI, Nextflow/Bioconductor wrapper, and mouse-to-human HGNC ortholog projection."),
-    ], font_size=11.0, space_after=10)
+    # Right Top: Final Model Benchmarks Table (N = 316 unique held-out test pathways, 327 true pairs)
+    add_rect(s20, 6.14, 1.48, 6.64, 3.74, fill_color=C_WHITE, line_color=C_BORDER, rounded=True)
+    add_rect(s20, 6.14, 1.48, 6.64, 0.40, fill_color=C_TEAL)
+    add_textbox(s20, 6.30, 1.54, 6.34, 0.28, "FINAL HELD-OUT BENCHMARKS  (ADAPTIVE M=10 • N=316 PATHWAYS / 327 PAIRS)",
+                font_size=9.5, bold=True, color=C_WHITE)
 
-    add_rect(s20, 7.52, 5.38, 5.26, 1.52, fill_color=C_TEAL_LIGHT, line_color=C_TEAL, line_pt=1.2, rounded=True)
-    add_textbox(s20, 7.72, 5.50, 4.86, 0.28, "OPEN-SOURCE CODE, TESTS & REPORTS", font_size=10.2, bold=True, color=C_TEAL)
-    add_textbox(s20, 7.72, 5.82, 4.86, 0.34, "https://github.com/anerster/pathwaymapper", font_size=13, bold=True, color=C_NAVY)
-    add_textbox(s20, 7.72, 6.20, 4.86, 0.56, "Packaged CLI, Epoch-6 SapBERT PK-LoRA weights, 2D Platt config,\nautomated tests, notebooks, and WikiPathways reports.", font_size=10.2, color=C_SLATE)
+    bt_shape = s20.shapes.add_table(6, 9, Inches(6.22), Inches(1.96), Inches(6.48), Inches(2.54))
+    bt = bt_shape.table
+    b_widths = [Inches(1.94), Inches(0.60), Inches(0.60), Inches(0.60), Inches(0.58), Inches(0.58), Inches(0.52), Inches(0.53), Inches(0.53)]
+    for ci, cw in enumerate(b_widths):
+        bt.columns[ci].width = cw
+
+    b_hdrs = ["Model / Mode", "Top-1", "Prec", "Rec", "F1", "hF1", "TP", "FP", "FN"]
+    b_rows = [
+        ["Branch 1 (gene_list)", "56.0%", "55.7%", "55.0%", "55.4%", "0.626", "180", "143", "147"],
+        ["Branch 2 (name LoRA)", "75.9%", "72.7%", "74.9%", "73.8%", "0.836", "245", "92", "82"],
+        ["Combined Top-1", "80.1%", "80.1%", "77.4%", "78.7%", "0.866", "253", "63", "74"],
+        ["Combined (τ=0.40)", "80.1%", "76.0%", "78.3%", "77.1%", "0.856", "256", "81", "71"],
+        ["Combined + Rescue*", "80.1%", "69.4%", "79.8%", "74.3%", "0.827", "261", "115", "66"],
+    ]
+
+    for ci, ht in enumerate(b_hdrs):
+        cell = bt.cell(0, ci)
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = C_NAVY
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+        cell.margin_left = Inches(0.06)
+        cell.margin_right = Inches(0.05)
+        p = cell.text_frame.paragraphs[0]
+        p.text = ht
+        p.alignment = PP_ALIGN.LEFT if ci == 0 else PP_ALIGN.RIGHT
+        p.font.name = FONT_MAIN
+        p.font.size = Pt(8.8)
+        p.font.bold = True
+        p.font.color.rgb = C_WHITE
+
+    for ri, rvals in enumerate(b_rows, start=1):
+        is_comb = ri >= 3
+        bg_c = C_TEAL_LIGHT if ri == 3 else (C_BG if ri % 2 == 0 else C_WHITE)
+        for ci, val in enumerate(rvals):
+            cell = bt.cell(ri, ci)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = bg_c
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.margin_left = Inches(0.06)
+            cell.margin_right = Inches(0.05)
+            p = cell.text_frame.paragraphs[0]
+            p.text = val
+            p.alignment = PP_ALIGN.LEFT if ci == 0 else PP_ALIGN.RIGHT
+            p.font.name = FONT_MAIN
+            p.font.size = Pt(8.6)
+            p.font.bold = (ci == 0) or (ri == 3 and ci in (1, 2, 4, 5, 7)) or (ri == 5 and ci in (3, 6, 8))
+            p.font.color.rgb = C_TEAL if (ri == 3 and ci in (1, 2, 4, 5)) else (C_BLUE if (ri == 5 and ci in (3, 6, 8)) else (C_NAVY if is_comb else C_SLATE))
+
+    # Crisp Fitness Gate & L1 footnote strip inside the right benchmark card
+    add_rect(s20, 6.22, 4.58, 6.48, 0.54, fill_color=C_BG, line_color=C_BORDER, line_pt=0.8, rounded=True)
+    add_textbox(s20, 6.32, 4.64, 6.28, 0.44,
+                "*Default CLI (max Recall & TP, lowest FN=66).  Level-1 (29 dom): 89.6% Acc / 99.1% Top-5.\n"
+                "Fitness Gate: 0.990 ROC-AUC  •  91.4% Top-1 in FIT_CONFIDENT  •  2.85% Real FPR  •  0.0% Mismatched Rnd Conf.",
+                font_size=7.9, bold=True, color=C_NAVY)
+
+    # Right Bottom: Open-Source Code Card
+    add_rect(s20, 6.14, 5.38, 6.64, 1.52, fill_color=C_TEAL_LIGHT, line_color=C_TEAL, line_pt=1.2, rounded=True)
+    add_textbox(s20, 6.34, 5.50, 6.24, 0.28, "OPEN-SOURCE CODE, TESTS & REPORTS", font_size=10.2, bold=True, color=C_TEAL)
+    add_textbox(s20, 6.34, 5.82, 6.24, 0.34, "https://github.com/anerster/pathwaymapper", font_size=13.5, bold=True, color=C_NAVY)
+    add_textbox(s20, 6.34, 6.20, 6.24, 0.56, "Packaged CLI, Epoch-6 SapBERT PK-LoRA weights, 2D Platt config,\nautomated tests, notebooks, and WikiPathways reports.", font_size=10.2, color=C_SLATE)
 
     prs.save(str(OUT_PPTX))
     print(f"Saved {len(prs.slides)}-slide EGM-hardened v3 deck to: {OUT_PPTX}")

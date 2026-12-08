@@ -1,4 +1,4 @@
-"""Command-line interface for PathwayMapper v2 (Native Multi-Label Dual-Branch Reactome Mapper)."""
+"""Command-line interface for PathwayMapper Version 2 (v2.2 Native Multi-Label Dual-Branch Reactome Mapper)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from .mapper import PathwayMapper
+from .mapper import BUNDLE_VERSION, PathwayMapper
 from .report import render_markdown_report, save_pdf_report, save_summary_csv
 
 
@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-labels", type=int, default=3, help="Maximum number of Adaptive M=10 compartments assigned per pathway in multi-label mode (default: 3).")
     p.add_argument("--label-threshold", type=float, default=None, help="Optional 2D Platt membership probability cutoff (default: calibrated 0.40 dual / 0.35 gene-only).")
     p.add_argument("--no-branch-rescue", action="store_true", help="Disable High-Confidence Distinct-Branch Split Rescue (use fused threshold only).")
+    p.add_argument("--no-decompose", action="store_true", help="Disable automatic STRING PPI sub-module decomposition on UNFITTABLE broad gene lists.")
     p.add_argument("--workspace", default=None, help="Path to pathwaymapper data/models directory.")
     p.add_argument("--bundle", default=None, help="Path to cached mapper bundle (default: <workspace>/models/pathwaymapper_bundle.joblib).")
     p.add_argument("--refit", action="store_true", help="Force refitting and overwriting the cached mapper bundle.")
@@ -52,14 +53,14 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.build_bundle or args.refit) and bundle_path.exists():
         try:
             mapper = PathwayMapper.load(ws, bundle_path)
-            print(f"[pathwaymapper] Loaded cached v2.0 bundle from {bundle_path} in {time.perf_counter() - t0:.1f}s")
+            print(f"[pathwaymapper] Loaded cached v{BUNDLE_VERSION} bundle from {bundle_path} in {time.perf_counter() - t0:.1f}s")
         except ValueError as exc:
-            print(f"[pathwaymapper] {exc} Auto-rebuilding v2.0 bundle...")
+            print(f"[pathwaymapper] {exc} Auto-rebuilding v{BUNDLE_VERSION} bundle...")
 
     if mapper is None:
-        print(f"[pathwaymapper] Fitting full Reactome v2.0 native multi-label bundle -> {bundle_path} ...")
+        print(f"[pathwaymapper] Fitting full Reactome Version 2 (v{BUNDLE_VERSION}) native multi-label bundle -> {bundle_path} ...")
         mapper = PathwayMapper.fit_from_workspace(ws, bundle_out_path=bundle_path)
-        print(f"[pathwaymapper] Bundle v2.0 built & cached in {time.perf_counter() - t0:.1f}s")
+        print(f"[pathwaymapper] Bundle v{BUNDLE_VERSION} built & cached in {time.perf_counter() - t0:.1f}s")
         if args.build_bundle and not args.input_csv:
             return 0
 
@@ -79,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         max_labels=args.max_labels,
         label_threshold=args.label_threshold,
         branch_split_rescue=not args.no_branch_rescue,
+        decompose_unfittable=not args.no_decompose,
     )
 
     pdf_path: Path | None = None
@@ -106,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  FIT_UNKNOWN   : {s['fitted_unknown_review']}")
     print(f"  MULTI-LABEL   : {s['multi_label_assigned']} (>=2 compartments)")
     print(f"  UNFITTABLE    : {s['discarded_unfittable']}")
+    if s.get("decomposed_unfittable_count", 0) > 0:
+        print(
+            f"  DECOMPOSED    : {s['decomposed_unfittable_count']} UNFITTABLE pathway(s) -> "
+            f"{s['total_submodules_discovered']} coherent sub-module(s)"
+        )
     if md_path is not None:
         print(f"  Markdown     -> {md_path}")
     if pdf_path is not None:

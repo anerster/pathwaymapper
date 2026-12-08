@@ -1,30 +1,37 @@
 {
-  "version": "2.0",
-  "calibration_method": "2d_platt_sigmoid_inner_val",
+  "version": "2.2",
+  "calibration_method": "monotonic_2d_platt_sigmoid_5fold_oof",
   "features": [
     "z_path",
     "raw_leaf_margin"
   ],
+  "v2_architecture": {
+    "ppi_threshold": 850,
+    "ppi_alpha": 0.35,
+    "w_cent": 0.2,
+    "w_lex": 0.3,
+    "w_lex_l1": 0.15
+  },
   "branch1_platt": {
     "coef": [
-      0.5469381436740918,
-      2.999894933093158
+      0.9014157212001876,
+      0.0
     ],
-    "intercept": -2.847871950897087
+    "intercept": -5.993728124895381
   },
   "branch2_platt": {
     "coef": [
-      1.009445262632616,
-      4.068603266192032
+      0.9501785144697645,
+      2.5848740975634814
     ],
-    "intercept": -2.588258631832618
+    "intercept": -3.889269525622012
   },
   "combined_platt": {
     "coef": [
-      1.1590834086486599,
-      4.110772052571946
+      1.2481682086142702,
+      1.4921573851850136
     ],
-    "intercept": -2.7565887848041326
+    "intercept": -5.314373193088129
   },
   "defaults": {
     "tau_multi_combined": 0.4,
@@ -34,5 +41,62 @@
     "tau_branch1_rescue": 0.5,
     "tau_branch2_rescue": 0.45,
     "require_distinct_branches_for_rescue": true
+  },
+  "verified_heldout_n316": {
+    "Branch 1 (gene_list v2)": {
+      "top1": 56.33,
+      "top5": 81.33,
+      "prec": 56.4,
+      "rec": 55.4,
+      "f1": 55.9,
+      "hf1": 0.6252,
+      "tp": 181,
+      "fp": 140,
+      "fn": 146
+    },
+    "Branch 2 (name Hybrid v2)": {
+      "top1": 78.16,
+      "top5": 91.77,
+      "prec": 77.0,
+      "rec": 76.8,
+      "f1": 76.9,
+      "hf1": 0.8511,
+      "tp": 251,
+      "fp": 75,
+      "fn": 76
+    },
+    "Combined Top-1 (Single)": {
+      "top1": 82.28,
+      "top5": 93.67,
+      "prec": 82.3,
+      "rec": 79.5,
+      "f1": 80.9,
+      "hf1": 0.8649,
+      "tp": 260,
+      "fp": 56,
+      "fn": 67
+    },
+    "Combined Multi-Label (tau=0.40)": {
+      "top1": 82.28,
+      "top5": 93.67,
+      "prec": 80.2,
+      "rec": 80.7,
+      "f1": 80.5,
+      "hf1": 0.8641,
+      "tp": 264,
+      "fp": 65,
+      "fn": 63
+    },
+    "Combined + Split Rescue (CLI)": {
+      "top1": 82.28,
+      "top5": 93.67,
+      "prec": 73.4,
+      "rec": 81.0,
+      "f1": 77.0,
+      "hf1": 0.8282,
+      "tp": 265,
+      "fp": 96,
+      "fn": 62
+    }
   }
 }

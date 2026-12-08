@@ -1,0 +1,413 @@
+{
+  "version": "2.0",
+  "split": {
+    "unique_train": 1702,
+    "unique_test": 316,
+    "true_pairs": 327
+  },
+  "hyperparams": {
+    "ppi_threshold": 850,
+    "ppi_alpha": 0.35,
+    "w_cent": 0.2,
+    "w_lex": 0.3,
+    "w_lex_l1": 0.15
+  },
+  "summary_modes": {
+    "Branch 1 (gene_list v2)": {
+      "top1": 56.33,
+      "top5": 81.33,
+      "prec": 56.4,
+      "rec": 55.4,
+      "f1": 55.9,
+      "hf1": 0.6252,
+      "tp": 181,
+      "fp": 140,
+      "fn": 146
+    },
+    "Branch 2 (name Hybrid v2)": {
+      "top1": 78.16,
+      "top5": 91.77,
+      "prec": 77.0,
+      "rec": 76.8,
+      "f1": 76.9,
+      "hf1": 0.8511,
+      "tp": 251,
+      "fp": 75,
+      "fn": 76
+    },
+    "Combined Top-1 (Single)": {
+      "top1": 82.28,
+      "top5": 93.67,
+      "prec": 82.3,
+      "rec": 79.5,
+      "f1": 80.9,
+      "hf1": 0.8649,
+      "tp": 260,
+      "fp": 56,
+      "fn": 67
+    },
+    "Combined Multi-Label (tau=0.40)": {
+      "top1": 82.28,
+      "top5": 93.67,
+      "prec": 80.2,
+      "rec": 80.7,
+      "f1": 80.5,
+      "hf1": 0.8641,
+      "tp": 264,
+      "fp": 65,
+      "fn": 63
+    },
+    "Combined + Split Rescue (CLI)": {
+      "top1": 82.28,
+      "top5": 93.67,
+      "prec": 73.4,
+      "rec": 81.0,
+      "f1": 77.0,
+      "hf1": 0.8282,
+      "tp": 265,
+      "fp": 96,
+      "fn": 62
+    }
+  },
+  "regimes_v2": {
+    "Level-1\n(29 Domains)": {
+      "b1": 65.82,
+      "b2": 87.66,
+      "fusion": 89.56,
+      "top5": 99.37
+    },
+    "Adaptive M=10\nFull Curated": {
+      "b1": 56.33,
+      "b2": 78.16,
+      "fusion": 82.28,
+      "hf1": 0.8649
+    },
+    "M=10 Keyword\nMasked": {
+      "b1": 56.33,
+      "b2": 69.3,
+      "fusion": 76.58,
+      "hf1": 0.8173
+    },
+    "M=10 Missing\nName": {
+      "b1": 56.33,
+      "b2": null,
+      "fusion": 56.33
+    },
+    "M=10 40%\nGene Dropout": {
+      "b1": 50.63,
+      "b2": 78.16,
+      "fusion": 81.96
+    },
+    "No-Disease\nM=10 (28 Dom)": {
+      "b1": 57.96,
+      "b2": 77.43,
+      "fusion": 80.97
+    }
+  },
+  "low_overlap": {
+    "n": 84,
+    "v1_acc": 77.38,
+    "v2_acc": 78.57
+  },
+  "consensus_acc": 94.64,
+  "oracle": {
+    "full": 84.18,
+    "masked": 81.96
+  },
+  "complementarity": {
+    "N": 316,
+    "full": {
+      "both_correct": 159,
+      "gene_rescue": 19,
+      "name_rescue": 88,
+      "both_wrong": 50
+    },
+    "masked": {
+      "both_correct": 138,
+      "gene_rescue": 40,
+      "name_rescue": 81,
+      "both_wrong": 57
+    }
+  },
+  "fitness_gate": {
+    "gene_roc_auc": 0.9918,
+    "dual_roc_auc": 0.9933,
+    "tier_accuracy": {
+      "FIT_CONFIDENT": {
+        "n": 188,
+        "top1": 89.36,
+        "hf1": 92.9,
+        "l1_acc": 96.3,
+        "top5": 97.34
+      },
+      "FIT_UNKNOWN": {
+        "n": 117,
+        "top1": 73.5,
+        "hf1": 76.5,
+        "l1_acc": 79.5,
+        "top5": 87.18
+      },
+      "UNFITTABLE": {
+        "n": 11,
+        "top1": 54.55,
+        "hf1": 67.9,
+        "l1_acc": 81.8,
+        "top5": 100.0
+      }
+    },
+    "mismatched_random_tiers": [
+      0.0,
+      4.7,
+      95.3
+    ],
+    "noname_random_tiers": [
+      1.3,
+      5.3,
+      93.3
+    ],
+    "real_dual_tiers": [
+      59.5,
+      37.0,
+      3.5
+    ]
+  },
+  "platt_v2": {
+    "branch1_platt": {
+      "coef": [
+        0.9014157212001876,
+        0.0
+      ],
+      "intercept": -5.993728124895381
+    },
+    "branch2_platt": {
+      "coef": [
+        0.9501785144697645,
+        2.5848740975634814
+      ],
+      "intercept": -3.889269525622012
+    },
+    "combined_platt": {
+      "coef": [
+        1.2481682086142702,
+        1.4921573851850136
+      ],
+      "intercept": -5.314373193088129
+    }
+  },
+  "submodules_demo": {
+    "Vitamin B12 metabolism": [
+      {
+        "genes": [
+          "ABCA1",
+          "APOA1",
+          "APOB",
+          "APOE",
+          "LDLR",
+          "MPO",
+          "SAA1",
+          "SAA2",
+          "SCARB1"
+        ],
+        "n_genes": 9,
+        "fitness": 1.0,
+        "compartment": "Transport of small molecules > Plasma lipoprotein assembly, remodeling, and clearance",
+        "p_gene": 77.1
+      },
+      {
+        "genes": [
+          "ALB",
+          "CBLIF",
+          "CUBN",
+          "INS",
+          "INSR",
+          "LRP2",
+          "SERPINA3"
+        ],
+        "n_genes": 7,
+        "fitness": 0.937,
+        "compartment": "Disease > Diseases of metabolism > Defects in vitamin and cofactor metabolism > Defects in cobalamin (B12) metabolism",
+        "p_gene": 40.9
+      },
+      {
+        "genes": [
+          "F2",
+          "F7",
+          "FGA",
+          "FGB",
+          "FGG"
+        ],
+        "n_genes": 5,
+        "fitness": 1.0,
+        "compartment": "Disease > Diseases of hemostasis > Defects of Coagulation cascade",
+        "p_gene": 28.5
+      },
+      {
+        "genes": [
+          "NFKB1",
+          "NFKB2",
+          "RELA",
+          "TNF"
+        ],
+        "n_genes": 4,
+        "fitness": 0.998,
+        "compartment": "Developmental Biology",
+        "p_gene": 10.7
+      }
+    ],
+    "Cardiomyocyte signaling converging on titin": [
+      {
+        "genes": [
+          "ANKRD2",
+          "CSRP3",
+          "FHL2",
+          "NBR1",
+          "TCAP",
+          "TRIM63",
+          "TTN"
+        ],
+        "n_genes": 7,
+        "fitness": 0.225,
+        "compartment": "Muscle contraction",
+        "p_gene": 67.5
+      },
+      {
+        "genes": [
+          "MAP2K1",
+          "MAP2K2",
+          "MAPK1",
+          "RAF1"
+        ],
+        "n_genes": 4,
+        "fitness": 1.0,
+        "compartment": "Disease > Diseases of signal transduction by growth factor receptors and second messengers > Oncogenic MAPK signaling",
+        "p_gene": 40.0
+      },
+      {
+        "genes": [
+          "PRKACA",
+          "PRKACB",
+          "PRKACG",
+          "PRKAR1A"
+        ],
+        "n_genes": 4,
+        "fitness": 1.0,
+        "compartment": "Metabolism > Integration of energy metabolism",
+        "p_gene": 13.1
+      }
+    ],
+    "Corticotropin releasing hormone signaling": [
+      {
+        "genes": [
+          "AKT1",
+          "ARRB1",
+          "ARRB2",
+          "BRAF",
+          "ERN1",
+          "GRK3",
+          "GRK6",
+          "HSP90AA1",
+          "MAP2K1",
+          "MAP3K5",
+          "MAPK1",
+          "MAPK14",
+          "MAPK3",
+          "NOS3",
+          "PTK2",
+          "RAF1",
+          "RAP1B",
+          "RAPGEF3",
+          "TLR4"
+        ],
+        "n_genes": 19,
+        "fitness": 0.927,
+        "compartment": "Disease > Diseases of signal transduction by growth factor receptors and second messengers > Oncogenic MAPK signaling",
+        "p_gene": 11.0
+      },
+      {
+        "genes": [
+          "CXCL8",
+          "GNA11",
+          "GNAI1",
+          "GNAI2",
+          "GNAO1",
+          "GNAQ",
+          "GNAS",
+          "GNB1",
+          "GNB2",
+          "GNB3",
+          "GNB5",
+          "IL2",
+          "POMC",
+          "RHOA"
+        ],
+        "n_genes": 14,
+        "fitness": 0.984,
+        "compartment": "Metabolism > Integration of energy metabolism",
+        "p_gene": 12.4
+      },
+      {
+        "genes": [
+          "BCL2",
+          "CTNNB1",
+          "GSK3B",
+          "JUP",
+          "NFKB1",
+          "NFKBIA",
+          "NR4A1",
+          "RELA",
+          "SP1",
+          "TCF4"
+        ],
+        "n_genes": 10,
+        "fitness": 0.889,
+        "compartment": "Immune System > Innate Immune System",
+        "p_gene": 6.6
+      },
+      {
+        "genes": [
+          "CREB1",
+          "FOS",
+          "FOSB",
+          "FOSL1",
+          "FOSL2",
+          "JUNB",
+          "JUND",
+          "MAPK8",
+          "MAPK9"
+        ],
+        "n_genes": 9,
+        "fitness": 0.912,
+        "compartment": "Signal Transduction > Signaling by Receptor Tyrosine Kinases > Signaling by NTRKs > Signaling by NTRK1 (TRKA)",
+        "p_gene": 10.3
+      },
+      {
+        "genes": [
+          "CRH",
+          "CRHBP",
+          "CRHR1",
+          "CRHR2"
+        ],
+        "n_genes": 4,
+        "fitness": 0.947,
+        "compartment": "Signal Transduction > Signaling by GPCR > GPCR ligand binding > Class A/1 (Rhodopsin-like receptors)",
+        "p_gene": 48.6
+      },
+      {
+        "genes": [
+          "PRKCA",
+          "PRKCB",
+          "PRKCD",
+          "PRKCQ"
+        ],
+        "n_genes": 4,
+        "fitness": 0.996,
+        "compartment": "Signal Transduction > Signaling by Receptor Tyrosine Kinases",
+        "p_gene": 13.6
+      }
+    ]
+  },
+  "random_false_submodules": {
+    "found": 0,
+    "tested": 73
+  }
+}

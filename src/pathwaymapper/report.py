@@ -1,4 +1,4 @@
-"""Structured Markdown, Landscape PDF & CSV report generator for PathwayMapper v2 (Native Multi-Label)."""
+"""Structured Markdown, Landscape PDF & CSV report generator for PathwayMapper Version 2 (v2.2 Native Multi-Label)."""
 
 from __future__ import annotations
 
@@ -19,23 +19,23 @@ PARAMETER_GLOSSARY: list[tuple[str, str, str, str, str]] = [
     ),
     (
         "W (G/N)",
-        "Dynamic late-fusion weights (w_gene / w_name) for Branch 1 (genes) vs. Branch 2 (pathway name); always sums to 1.00.",
+        "Dynamic late-fusion weights (w_gene / w_name) for Branch 1 (genes) vs. Branch 2 (hybrid SapBERT + lexical pathway name); always sums to 1.00.",
         "0.00 – 1.00 each",
-        "Higher G (1.00/0.00 if unnamed) = genes lead; higher N (~0.21/0.79) = SapBERT name semantics lead.",
+        "Higher G (1.00/0.00 if unnamed) = genes lead; higher N = pathway-name semantics & lexical patterns lead.",
         "Lower branch weight = less decisive margin gap or branch bypassed.",
     ),
     (
         "Path z",
-        "Row-standardized hierarchical path margin (z_path) across all 123 Adaptive M=10 compartments (combining L1–L3 ancestor + leaf margins).",
+        "Row-standardized hierarchical path margin (z_path) across all 123 Adaptive M=10 compartments (combining L1–L3 ancestor + leaf margins; Branch 1 includes prototype centroid cosine).",
         "~ -2.0 to +8.0+",
         "Compartment + ancestors stand many standard deviations above the other 122 compartments.",
         "Near 0 = average compartment; negative = worse fit than typical Reactome compartments.",
     ),
     (
         "P_fit",
-        "Independent calibrated membership probability from the 2D Platt sigmoid (z_path + un-standardized raw_leaf); does not sum to 100% across compartments.",
+        "Independent calibrated membership probability from the monotonic 2D Platt sigmoid (z_path + un-standardized raw_leaf); does not sum to 100% across compartments.",
         "0.0% – 100.0%",
-        "Strong compartment membership (>= 40% assigns multi-label; >= 50% gene / >= 45% name triggers Split Rescue).",
+        "Strong compartment membership (>= active multi-label cutoff assigns compartment; high per-branch confidence triggers Split Rescue).",
         "Weak relative or absolute fit; unlikely to belong to this compartment even if ranked #1.",
     ),
     (
@@ -54,10 +54,10 @@ PARAMETER_GLOSSARY: list[tuple[str, str, str, str, str]] = [
     ),
     (
         "Bio-Cos",
-        "Cosine similarity vs. a Reactome pathway in Branch 1's unit-normalized bio-enriched TF-IDF space (HGNC genes + HGNC protein families + Human GO).",
+        "Cosine similarity vs. a Reactome pathway in Branch 1's unit-normalized bio-enriched TF-IDF space (HGNC genes + same-space STRING PPI>=850 diffusion + HGNC families + Human GO).",
         "0.000 – 1.000",
-        "Strong shared biology across genes, paralog families, and/or GO biological processes.",
-        "Little shared gene, protein-family, or GO functional signature with that reference pathway.",
+        "Strong shared biology across genes, physical interactors, paralog families, and/or GO biological processes.",
+        "Little shared gene, physical-PPI, protein-family, or GO functional signature with that reference pathway.",
     ),
 ]
 
@@ -96,6 +96,21 @@ def _fmt_compartment_table(rows: list[dict[str, Any]], sim_label: str) -> list[s
     return lines
 
 
+def _fmt_submodules_table(submodules: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "| Sub-Module | Genes (n) | Member HGNC Genes | Sub-Module Fitness | Mapped Reactome Compartment (Branch 1 v2) | Depth | P_gene (2D Platt) |",
+        "|---:|---:|---|---:|---|---:|---:|",
+    ]
+    for m in submodules:
+        g_disp = ", ".join(m["genes"][:12]) + (f", ... (+{m['n_genes'] - 12} more)" if m["n_genes"] > 12 else "")
+        lines.append(
+            f"| Mod {m['index']} | {m['n_genes']} | `{g_disp}` | "
+            f"**{m['fitness_tier']}** ({m['fitness_score']:.3f}) | "
+            f"{_esc(m['compartment_path'])} | L{m['depth']} | {m['p_gene']:.1%} |"
+        )
+    return lines
+
+
 def _mode_banner_str(result: dict[str, Any]) -> str:
     if result.get("multi_label_mode", True):
         rescue_str = "Branch-Split Rescue ON" if result.get("branch_split_rescue", True) else "Strict Fused Only"
@@ -110,11 +125,12 @@ def render_markdown_report(result: dict[str, Any]) -> str:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     lines: list[str] = [
-        "# PathwayMapper v2 — Automated Reactome Hierarchy Mapping Report",
+        "# PathwayMapper Version 2 — Automated Reactome Hierarchy Mapping Report",
         "",
         f"- **Generated**: {now}",
         f"- **Input CSV**: `{result['input_csv']}`",
-        f"- **Architecture**: Transparent Native Multi-Label Dual-Branch Late Fusion (Branch 1: HGNC + `gene_group` + Human GO OvR `LinearSVC` Path Fusion | Branch 2: `SapBERT` + Epoch-6 PK-LoRA OvR `LinearSVC` Path Fusion | 2D Platt Sigmoid Calibration | Zero black-box LLMs)",
+        f"- **Engine Version**: `v{result.get('version', '2.2')}`",
+        f"- **Architecture**: Transparent Native Multi-Label Dual-Branch Late Fusion (Branch 1: HGNC + Same-Space STRING PPI>=850 + `gene_group` + Human GO OvR `LinearSVC` + Prototype Centroid | Branch 2: 0.70 `SapBERT` PK-LoRA + 0.30 Word/Char-WB TF-IDF OvR `LinearSVC` | Monotonic 2D Platt Calibration | STRING PPI>=700 Sub-Module Decomposition | Zero black-box LLMs)",
         f"- **Assignment Mode**: `{_mode_banner_str(result)}`",
         f"- **Fitness Gate Mode**: `{'STRICT (98% cal. random TPR)' if result['strict_mode'] else 'STANDARD (95% cal. random TPR)'}` calibrated on Tier-1 Reactome-Pool random gene lists (`models/fitness_thresholds.json`)",
         "",
@@ -129,6 +145,7 @@ def render_markdown_report(result: dict[str, Any]) -> str:
         f"| **Fitted — Uncertain / Review (`FIT_UNKNOWN`)** | {s['fitted_unknown_review']} | {s['fitted_unknown_review'] / total:.1%} |",
         f"| **Multi-Label Fitted (`>= 2` Compartments)** | {s['multi_label_assigned']} | {s['multi_label_assigned'] / total:.1%} |",
         f"| **Discarded — Out-of-Hierarchy (`UNFITTABLE`)** | {s['discarded_unfittable']} | {s['discarded_unfittable'] / total:.1%} |",
+        f"| **Decomposed `UNFITTABLE` -> Coherent Sub-Modules** | {s.get('decomposed_unfittable_count', 0)} ({s.get('total_submodules_discovered', 0)} sub-modules) | {s.get('decomposed_unfittable_count', 0) / total:.1%} |",
         f"| Missing / Unannotated `pathway_name` (Gene-Only Fallback) | {s['missing_name_count']} | {s['missing_name_count'] / total:.1%} |",
         f"| Redundancy Alerts (`REDUNDANT_HIGH` / `OVERLAP_MODERATE`) | {s['redundant_high_count']} / {s['overlap_moderate_count']} | {(s['redundant_high_count'] + s['overlap_moderate_count']) / total:.1%} |",
         "",
@@ -217,6 +234,19 @@ def render_markdown_report(result: dict[str, Any]) -> str:
             + (f"`{red['nearest_pid']}` {_esc(red['nearest_name'])} (Jaccard = `{red['max_jaccard']:.3f}`, Overlap Coef = `{red['max_overlap_coef']:.3f}`, Shared = `{red['shared_genes']}` genes)" if red["nearest_pid"] else "none (0 shared genes)"),
             f"- **Top Branch 1 Supporting Evidence (Genes / HGNC Families / GO)**: `{', '.join(p['b1_supporting_features']) if p['b1_supporting_features'] else 'none'}`",
             "",
+        ]
+
+        if p.get("submodules"):
+            lines += [
+                f"#### {p['index']}.0 Decomposed Coherent Sub-Modules (STRING Physical PPI >= 700 Louvain)",
+                "",
+                "> The full gene set was conservatively gated `UNFITTABLE` (multi-system/broad), but deterministic STRING physical PPI clustering decomposed it into coherent biological sub-modules mapped independently via Branch 1:",
+                "",
+                *_fmt_submodules_table(p["submodules"]),
+                "",
+            ]
+
+        lines += [
             f"#### {p['index']}.1 Branch 1 (`gene_list`) — Top-{result['top_k']} Most Similar Reactome Pathways & M=10 Fit",
             "",
             *_fmt_pathway_table(p["top10_gene_pathways"], "Bio-Cos Sim"),
@@ -296,6 +326,11 @@ def save_summary_csv(result: dict[str, Any], out_csv: Path) -> None:
             "nearest_reactome_id": p["redundancy"]["nearest_pid"] or "",
             "nearest_reactome_name": p["redundancy"]["nearest_name"] or "",
             "b1_supporting_features": ", ".join(p["b1_supporting_features"]),
+            "submodules_count": len(p.get("submodules", [])),
+            "submodules_summary": " | ".join(
+                f"Mod{m['index']}({m['n_genes']}g, Fit={m['fitness_score']:.2f}, P={m['p_gene']:.0%}): {m['compartment_path']}"
+                for m in p.get("submodules", [])
+            ),
         })
     Path(out_csv).parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(out_csv, index=False)
@@ -370,7 +405,11 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
 
     def _assigned_summary_html(p: dict[str, Any]) -> str:
         if p["fitness_tier"] == "UNFITTABLE":
-            return f'<font color="#B71C1C"><b>DISCARDED</b></font> (tentative: {html_escape(p["top1_compartment_path"])})'
+            base = f'<font color="#B71C1C"><b>DISCARDED</b></font> (tentative: {html_escape(p["top1_compartment_path"])})'
+            subs = p.get("submodules", [])
+            if subs:
+                base += f'<br/><font color="#0D9488"><b>-&gt; {len(subs)} coherent sub-module(s) decomposed</b></font>'
+            return base
         parts = []
         for a in p["assigned_compartments"]:
             prefix = f"<b>[{a['rank']}]</b> " if p["assigned_count"] > 1 else ""
@@ -443,6 +482,31 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             ])
         return _make_long_table(body, [0.03, 0.39, 0.045, 0.06, 0.065, 0.065, 0.345])
 
+    def _submodules_table_pdf(submodules: list[dict[str, Any]]) -> LongTable:
+        hdr = [
+            Paragraph("Mod", st_hdr_c),
+            Paragraph("Genes", st_hdr_c),
+            Paragraph("Member HGNC Genes", st_hdr),
+            Paragraph("Sub-Module Fitness", st_hdr),
+            Paragraph("Mapped Reactome Compartment (Branch 1 v2)", st_hdr),
+            Paragraph("Depth", st_hdr_c),
+            Paragraph("P_gene", st_hdr_r),
+        ]
+        body = [hdr]
+        for m in submodules:
+            g_disp = ", ".join(m["genes"][:12]) + (f", ... (+{m['n_genes'] - 12})" if m["n_genes"] > 12 else "")
+            fit_cell = Paragraph(f"{_tier_html(m['fitness_tier'])} ({m['fitness_score']:.3f})", st_cell)
+            body.append([
+                _p(f"M{m['index']}", st_cell_c),
+                _p(str(m["n_genes"]), st_cell_c),
+                _p(g_disp, st_cell),
+                fit_cell,
+                _p(m["compartment_path"], st_cell),
+                _p(f"L{m['depth']}", st_cell_c),
+                _p(f"{m['p_gene']:.1%}", st_cell_r),
+            ])
+        return _make_long_table(body, [0.04, 0.05, 0.28, 0.14, 0.38, 0.045, 0.065])
+
     def _draw_footer(canvas, doc_obj):
         canvas.saveState()
         canvas.setStrokeColor(GRID)
@@ -450,7 +514,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         canvas.line(margin, 0.34 * inch, page_w - margin, 0.34 * inch)
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(MUTED)
-        canvas.drawString(margin, 0.21 * inch, f"PathwayMapper v2 — Native Multi-Label Dual-Branch Reactome Report  |  Input: {Path(result['input_csv']).name}")
+        canvas.drawString(margin, 0.21 * inch, f"PathwayMapper Version 2 (v{result.get('version', '2.2')}) — Native Multi-Label Dual-Branch Reactome Report  |  Input: {Path(result['input_csv']).name}")
         canvas.drawRightString(page_w - margin, 0.21 * inch, f"Page {doc_obj.page}")
         canvas.restoreState()
 
@@ -462,7 +526,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     # Header Banner
     banner_tbl = Table(
         [[
-            Paragraph("PathwayMapper v2 — Native Multi-Label Reactome Hierarchy Mapping Report", st_title),
+            Paragraph(f"PathwayMapper Version 2 (v{result.get('version', '2.2')}) — Native Multi-Label Reactome Mapping Report", st_title),
         ], [
             Paragraph(
                 f"Generated: {now}  |  Input: {html_escape(Path(result['input_csv']).name)}  |  "
@@ -633,6 +697,16 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         story.append(meta_tbl)
         story.append(Spacer(1, 5))
 
+        if p.get("submodules"):
+            story.append(
+                Paragraph(
+                    f"{p['index']}.0 Decomposed Coherent Sub-Modules (STRING Physical PPI >= 700 Louvain — {len(p['submodules'])} modules recovered)",
+                    st_h3,
+                )
+            )
+            story.append(_submodules_table_pdf(p["submodules"]))
+            story.append(Spacer(1, 4))
+
         k = result["top_k"]
         story.append(Paragraph(f"{p['index']}.1 Branch 1 (gene_list) — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
         story.append(_pathway_table_pdf(p["top10_gene_pathways"], "Bio-Cos"))
@@ -659,7 +733,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         rightMargin=margin,
         topMargin=margin,
         bottomMargin=0.48 * inch,
-        title="PathwayMapper v2 — Native Multi-Label Reactome Hierarchy Mapping Report",
+        title="PathwayMapper Version 2 — Native Multi-Label Reactome Hierarchy Mapping Report",
         author="PathwayMapper",
     )
     doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)

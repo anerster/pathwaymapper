@@ -44,7 +44,7 @@ C_WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 
 FONT_MAIN = "Arial"
 FONT_MONO = "DejaVu Sans Mono"
-TOTAL_SLIDES = 25
+TOTAL_SLIDES = 24
 
 
 def _disable_shadow(shape):
@@ -587,32 +587,10 @@ def build_deck_v3():
         add_textbox(s12_svc, cx + 0.14, 6.09, 3.64, 0.85, txt, font_size=9.0, color=C_SLATE)
 
     # =========================================================================
-    # SLIDE 13 — BRANCH 2 & KEY SYSTEM PIVOTS ABANDONED (PART 4)
-    # =========================================================================
-    s10 = prs.slides.add_slide(blank)
-    add_chrome(s10, "PART 4  |  EARLY DESIGN & ABANDONED METHODS", "Branch 2 (pathway_name) & Key System Pivots Abandoned", 13,
-               "Keyword-masked stress testing exposed general-English encoder failure; legal & transparency audits drove three system pivots.")
-
-    fit_image(s10, V3_DIR / "v3_plot_09_b2_encoders.png", 0.55, 1.44, 12.23, 4.02, border=True)
-
-    pivots_b2 = [
-        ("BGE-small & Lexical TF-IDF", "General English collapsed to 63.7 hF1 under masking (below TF-IDF 72.0); TF-IDF missed synonyms (Cobalamin ↔ B12).", C_CORAL),
-        ("Random-Batch LoRA & MLP Head", "Random batches starved sibling positives; MLP head dropped -9.5% vs. LinearSVC → adopted PK-Batched LoRA + OvR SVC.", C_AMBER),
-        ("Meta-MLP & Name-Biased OOD", "Opaque 160-param stacker hid branch weights; early name-biased OOD gate had 11.0% Real FPR → replaced with 2D Platt & set-aware gate.", C_BLUE),
-        ("KEGG External Bulk Data", "Abandoned due to restrictive bulk-download licensing → switched to WikiPathways (CC0 1.0 Public Domain, N = 959).", C_NAVY),
-    ]
-    for i, (h, txt, col) in enumerate(pivots_b2):
-        cx = 0.55 + i * 3.10
-        add_rect(s10, cx, 5.60, 2.93, 1.38, fill_color=C_WHITE, line_color=C_BORDER, rounded=True)
-        add_rect(s10, cx, 5.60, 2.93, 0.06, fill_color=col)
-        add_textbox(s10, cx + 0.12, 5.71, 2.69, 0.30, h, font_size=10.6, bold=True, color=col)
-        add_textbox(s10, cx + 0.12, 6.02, 2.69, 0.90, txt, font_size=9.4, color=C_SLATE)
-
-    # =========================================================================
-    # SLIDE 12 — HIERARCHICAL PATH MARGIN FUSION (PART 5 OPENER — SHARED BACKBONE)
+    # SLIDE 13 — HIERARCHICAL PATH MARGIN FUSION (CORE SCORING BACKBONE)
     # =========================================================================
     s12_pmf = prs.slides.add_slide(blank)
-    add_chrome(s12_pmf, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Hierarchical Path Margin Fusion: Soft Multi-Depth Scoring", 14,
+    add_chrome(s12_pmf, "PART 4  |  CORE SCORING — PATH MARGIN FUSION", "Hierarchical Path Margin Fusion: Soft Multi-Depth Scoring", 13,
                "Shared scoring backbone inside both branches — guiding deep leaves with ancestor margins without hard cutoffs.")
 
     # Left: Crisp Nano Banana conceptual schematic
@@ -658,31 +636,32 @@ def build_deck_v3():
         add_textbox(s12_pmf, cx + 0.14, 6.10, 3.64, 0.84, txt, font_size=9.2, color=C_SLATE)
 
     # =========================================================================
-    # SLIDE 13 — BRANCH 1 FINAL & TRANSPARENT GAIN DECOMPOSITION (PART 5)
+    # SLIDE 14 — BRANCH 2 & KEY SYSTEM PIVOTS ABANDONED (PART 4)
     # =========================================================================
-    s11 = prs.slides.add_slide(blank)
-    add_chrome(s11, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Branch 1 Final: Biological Enrichment & Gain Decomposition", 15,
-               "Transparently separating ontology/split redesign from HGNC, protein-family, GO enrichment, and OvR modeling gains.")
+    s10 = prs.slides.add_slide(blank)
+    add_chrome(s10, "PART 4  |  EARLY DESIGN & ABANDONED METHODS", "Branch 2 (pathway_name) & Key System Pivots Abandoned", 14,
+               "Keyword-masked stress testing exposed general-English encoder failure; legal & transparency audits drove three system pivots.")
 
-    fit_image(s11, V3_DIR / "v3_plot_12_b1_progression.png", 0.55, 1.44, 12.23, 4.18, border=True)
+    fit_image(s10, V3_DIR / "v3_plot_09_b2_encoders.png", 0.55, 1.44, 12.23, 4.02, border=True)
 
-    b1_cards = [
-        ("3-Tier HGNC Cleanup", "97.7% Entrez + 1.8% alias/GMT + 0.5% regex cleanup collapsed 18,099 raw tokens to 11,679 approved symbols.", C_NAVY),
-        ("Multi-Modal Bio TF-IDF", "Unit-normalized [1.0 Genes | 0.45 HGNC Families | 0.85 Human GO (904K annotations)] cut zero-overlap pathways 16 → 1.", C_BLUE),
-        ("Adaptive M=10 + Path Fusion", "Rich deep branches score highest (Depth 4: 63.1%, Depth 3: 59.4%); path z-scores drive well-calibrated 2D Platt probabilities.", C_TEAL),
+    pivots_b2 = [
+        ("BGE-small & Lexical TF-IDF", "General English collapsed to 63.7 hF1 under masking (below TF-IDF 72.0); TF-IDF missed synonyms (Cobalamin ↔ B12).", C_CORAL),
+        ("Random-Batch LoRA & MLP Head", "Random batches starved sibling positives; MLP head dropped -9.5% vs. LinearSVC → adopted PK-Batched LoRA + OvR SVC.", C_AMBER),
+        ("Meta-MLP & Name-Biased OOD", "Opaque 160-param stacker hid branch weights; early name-biased OOD gate had 11.0% Real FPR → replaced with 2D Platt & set-aware gate.", C_BLUE),
+        ("KEGG External Bulk Data", "Abandoned due to restrictive bulk-download licensing → switched to WikiPathways (CC0 1.0 Public Domain, N = 959).", C_NAVY),
     ]
-    for i, (h, txt, col) in enumerate(b1_cards):
-        cx = 0.55 + i * 4.16
-        add_rect(s11, cx, 5.76, 3.92, 1.22, fill_color=C_WHITE, line_color=C_BORDER, rounded=True)
-        add_rect(s11, cx, 5.76, 0.08, 1.22, fill_color=col)
-        add_textbox(s11, cx + 0.16, 5.83, 3.66, 0.28, h, font_size=11.2, bold=True, color=col)
-        add_textbox(s11, cx + 0.16, 6.12, 3.66, 0.80, txt, font_size=9.7, color=C_SLATE)
+    for i, (h, txt, col) in enumerate(pivots_b2):
+        cx = 0.55 + i * 3.10
+        add_rect(s10, cx, 5.60, 2.93, 1.38, fill_color=C_WHITE, line_color=C_BORDER, rounded=True)
+        add_rect(s10, cx, 5.60, 2.93, 0.06, fill_color=col)
+        add_textbox(s10, cx + 0.12, 5.71, 2.69, 0.30, h, font_size=10.6, bold=True, color=col)
+        add_textbox(s10, cx + 0.12, 6.02, 2.69, 0.90, txt, font_size=9.4, color=C_SLATE)
 
     # =========================================================================
-    # SLIDE 12 — BRANCH 2 FINAL & COMPLEMENTARITY (PART 5)
+    # SLIDE 15 — BRANCH 2 FINAL & COMPLEMENTARITY (PART 5)
     # =========================================================================
     s12 = prs.slides.add_slide(blank)
-    add_chrome(s12, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Branch 2 Final: SapBERT PK-LoRA & Cross-Modal Complementarity", 16,
+    add_chrome(s12, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Branch 2 Final: SapBERT PK-LoRA & Cross-Modal Complementarity", 15,
                "Fine-tuning just 0.09% of parameters on CPU aligns names to hierarchy text while genes rescue 14.6% of obscured pathways.")
 
     fit_image(s12, V3_DIR / "v3_plot_13_complementarity.png", 0.55, 1.44, 12.23, 4.12, border=True)
@@ -707,7 +686,7 @@ def build_deck_v3():
     # SLIDE 13 — MASTER BENCHMARK ACROSS ALL 6 REGIMES (PART 5) — 100% v2 OvR!
     # =========================================================================
     s13 = prs.slides.add_slide(blank)
-    add_chrome(s13, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Master Evaluation: All 6 Operating Regimes (Multi-Label OvR)", 17,
+    add_chrome(s13, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Master Evaluation: All 6 Operating Regimes (Multi-Label OvR)", 16,
                "Evaluated end-to-end across six operating regimes on N = 316 unique held-out Reactome pathways (0 pathway_id overlap).")
 
     fit_image(s13, V3_DIR / "v3_plot_14_master_6_regimes_v2.png", 0.55, 1.44, 12.23, 4.22, border=True)
@@ -730,7 +709,7 @@ def build_deck_v3():
     # SLIDE 14 — NATIVE MULTI-LABEL OvR & 2D PLATT CALIBRATION (PART 5)
     # =========================================================================
     s14 = prs.slides.add_slide(blank)
-    add_chrome(s14, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Native Multi-Label OvR, 2D Platt Calibration & Split Rescue", 18,
+    add_chrome(s14, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Native Multi-Label OvR, 2D Platt Calibration & Split Rescue", 17,
                "Eliminating contradictory negatives and winner-take-all softmax improves both Top-1 precision and multi-branch recall.")
 
     fit_image(s14, V3_DIR / "v3_plot_15_multilabel_v2.png", 0.55, 1.44, 12.23, 4.02, border=True)
@@ -754,7 +733,7 @@ def build_deck_v3():
     # SLIDE 19 — HOW THE RANDOM-GENE BIOLOGICAL FITNESS GATE WORKS (EXPLAINER)
     # =========================================================================
     s19_fg = prs.slides.add_slide(blank)
-    add_chrome(s19_fg, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "How the Random-Gene Biological Fitness Gate Works", 19,
+    add_chrome(s19_fg, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "How the Random-Gene Biological Fitness Gate Works", 18,
                "Rejecting random, noisy, or overly diffuse gene lists using 8 length-aware signals calibrated on active Reactome genes.")
 
     add_rect(s19_fg, 0.55, 1.42, 12.23, 4.18, fill_color=C_WHITE, line_color=C_BORDER, line_pt=1.0, rounded=True)
@@ -779,7 +758,7 @@ def build_deck_v3():
     # SLIDE 20 — FITNESS GATE & REDUNDANCY FILTER EVALUATION (PART 5)
     # =========================================================================
     s15 = prs.slides.add_slide(blank)
-    add_chrome(s15, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Tier-1 Random-Gene Fitness Gate & Redundancy Filter", 20,
+    add_chrome(s15, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Tier-1 Random-Gene Fitness Gate & Redundancy Filter", 19,
                "Calibrated on N = 316 unique real pathways vs. N = 150 active-Reactome random gene lists (lengths 4–32).")
 
     fit_image(s15, V3_DIR / "v3_plot_16_fitness_gate_v2.png", 0.55, 1.44, 12.23, 4.02, border=True)
@@ -796,7 +775,7 @@ def build_deck_v3():
     # SLIDE 16 — PACKAGED CLI & ZOOMED READABLE PDF PREVIEW (PART 5)
     # =========================================================================
     s16 = prs.slides.add_slide(blank)
-    add_chrome(s16, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Packaged Python CLI & Researcher-First Report UX", 21,
+    add_chrome(s16, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Packaged Python CLI & Researcher-First Report UX", 20,
                "One-command local CPU execution (~1.0s for 10 pathways) producing audit-ready Markdown, Landscape PDF, and CSV reports.")
 
     add_rect(s16, 0.55, 1.46, 5.30, 1.98, fill_color=C_NAVY_DARK, rounded=True)
@@ -840,7 +819,7 @@ def build_deck_v3():
     # SLIDE 17 — DEMO OVERVIEW: 10 UNSEEN WIKIPATHWAYS (PART 6) — 100% KPI Math!
     # =========================================================================
     s17 = prs.slides.add_slide(blank)
-    add_chrome(s17, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Live Demo: 10 Unseen Human WikiPathways (CC0 1.0)", 22,
+    add_chrome(s17, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Live Demo: 10 Unseen Human WikiPathways (CC0 1.0)", 21,
                "Randomly sampled external pathways (20–93 genes, 100% HGNC matched) mapped end-to-end with zero manual tuning.")
 
     # Mutually exclusive tiers sum cleanly to 10/10 (100%)!
@@ -865,7 +844,7 @@ def build_deck_v3():
     # SLIDE 18 — DEMO DEEP DIVE 1/2: VISUAL CASE STUDIES (PART 6)
     # =========================================================================
     s18 = prs.slides.add_slide(blank)
-    add_chrome(s18, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (1/2): Confirmation, Gene Rescue & Split Rescue", 23,
+    add_chrome(s18, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (1/2): Confirmation, Gene Rescue & Split Rescue", 22,
                "How independent branch probabilities drive clean single-label precision and targeted 2-compartment assignments.")
 
     fit_image(s18, V3_DIR / "v3_plot_19_case_studies_bars.png", 0.55, 1.44, 12.23, 4.18, border=True)
@@ -889,7 +868,7 @@ def build_deck_v3():
     # SLIDE 19 — DEMO DEEP DIVE 2/2: VISUAL VITAMIN B12 PARADOX (PART 6)
     # =========================================================================
     s19 = prs.slides.add_slide(blank)
-    add_chrome(s19, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (2/2): The Vitamin B12 Paradox & Redundancy", 24,
+    add_chrome(s19, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (2/2): The Vitamin B12 Paradox & Redundancy", 23,
                "Why a 98.8% name match is conservatively rejected when its 54 genes span 5 unrelated biological systems.")
 
     # Left: Visual 54-gene breakdown chart + crisp paradox banner
@@ -920,7 +899,7 @@ def build_deck_v3():
     # SLIDE 24 — SUMMARY & FINAL MODEL BENCHMARKS (PART 7)
     # =========================================================================
     s20 = prs.slides.add_slide(blank)
-    add_chrome(s20, "PART 7  |  SUMMARY", "Summary & Final Held-Out Benchmarks", 25,
+    add_chrome(s20, "PART 7  |  SUMMARY", "Summary & Final Held-Out Benchmarks", 24,
                "Deterministic domain engineering + lightweight biomedical NLP + multi-label calibration for reproducible pathway mapping.")
 
     # Left: Three Core Takeaways (compact crisp navy panel)

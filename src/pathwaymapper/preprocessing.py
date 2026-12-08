@@ -11,6 +11,7 @@ from typing import Iterable
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 
 
 GENERIC_NAME_RE = re.compile(
@@ -53,11 +54,20 @@ def parse_gene_list(raw: object) -> list[str]:
 
 
 class BioReferenceTables:
-    """Loads HGNC (Approved symbols, aliases, previous symbols, Entrez IDs, gene_group) and Human GO annotations."""
+    """Loads HGNC (Approved symbols, aliases, Entrez IDs, gene_group), Human GO annotations, and optional STRING v12.0 Physical PPI."""
 
-    def __init__(self, hgnc_path: Path, goa_path: Path):
+    def __init__(
+        self,
+        hgnc_path: Path,
+        goa_path: Path,
+        string_info_path: Path | None = None,
+        string_links_path: Path | None = None,
+    ):
         self.hgnc_path = Path(hgnc_path)
         self.goa_path = Path(goa_path)
+        raw_dir = self.hgnc_path.parent
+        self.string_info_path = Path(string_info_path) if string_info_path is not None else (raw_dir / "9606.protein.info.v12.0.txt.gz")
+        self.string_links_path = Path(string_links_path) if string_links_path is not None else (raw_dir / "9606.protein.physical.links.v12.0.txt.gz")
 
         hgnc_df = pd.read_csv(
             self.hgnc_path,
@@ -122,6 +132,125 @@ class BioReferenceTables:
             sym: {t for t in s if 2 <= bp_df[t] <= max_generic_df}
             for sym, s in go_bp.items()
         }
+
+        # Load optional STRING v12.0 Human Physical PPI (>=700 for sub-module decomposition, >=850 for Branch 1 diffusion)
+        self.ppi_adj_700: dict[str, list[tuple[str, float]]] = {}
+        self.ppi_adj_850: dict[str, list[tuple[str, float]]] = {}
+        self.has_string_ppi: bool = False
+        if self.string_info_path.exists() and self.string_links_path.exists():
+            self._load_string_ppi()
+
+    def _normalize_single(self, tok: str) -> str | None:
+        t = str(tok).strip()
+        if not t:
+            return None
+        up = t.upper()
+        if up in self.approved_upper:
+            return self.approved_upper[up]
+        if t in self.entrez_to_symbol:
+            return self.entrez_to_symbol[t]
+        if up in self.alias_upper:
+            return self.alias_upper[up]
+        stripped = PTM_PREFIX_RE.sub("", t).strip("-_ ").upper()
+        if stripped in self.approved_upper:
+            return self.approved_upper[stripped]
+        if stripped in self.alias_upper:
+            return self.alias_upper[stripped]
+        return None
+
+    def _load_string_ppi(self) -> None:
+        ensp_to_sym: dict[str, str] = {}
+        with gzip.open(self.string_info_path, "rt", encoding="utf-8") as f:
+            next(f, None)
+            for line in f:
+                parts = line.split("\t")
+                if len(parts) >= 2:
+                    sym = self._normalize_single(parts[1])
+                    if sym:
+                        ensp_to_sym[parts[0]] = sym
+
+        adj_700: dict[str, list[tuple[str, float]]] = defaultdict(list)
+        adj_850: dict[str, list[tuple[str, float]]] = defaultdict(list)
+        with gzip.open(self.string_links_path, "rt", encoding="utf-8") as f:
+            next(f, None)
+            for line in f:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                sc = int(parts[2])
+                if sc >= 700:
+                    g1 = ensp_to_sym.get(parts[0])
+                    g2 = ensp_to_sym.get(parts[1])
+                    if g1 and g2 and g1 != g2:
+                        w = sc / 1000.0
+                        adj_700[g1].append((g2, w))
+                        if sc >= 850:
+                            adj_850[g1].append((g2, w))
+        self.ppi_adj_700 = dict(adj_700)
+        self.ppi_adj_850 = dict(adj_850)
+        self.has_string_ppi = bool(self.ppi_adj_700)
+
+    def build_ppi_diffusion_matrix(
+        self,
+        vocab: dict[str, int],
+        min_score: int = 850,
+        top_k: int = 15,
+    ) -> sparse.csr_matrix | None:
+        """Build row-normalized same-space STRING physical PPI transition matrix aligned to vec_gene vocabulary."""
+        adj = self.ppi_adj_850 if min_score >= 850 else self.ppi_adj_700
+        if not adj or not vocab:
+            return None
+        n_v = len(vocab)
+        rows: list[int] = []
+        cols: list[int] = []
+        vals: list[float] = []
+        for g, nbrs in adj.items():
+            gi = vocab.get(g)
+            if gi is None:
+                continue
+            nbrs_in = [(nb, w) for nb, w in sorted(nbrs, key=lambda x: (-x[1], x[0]))[:top_k] if nb in vocab]
+            tot = sum(w for _, w in nbrs_in)
+            if tot <= 0.0:
+                continue
+            for nb, w in nbrs_in:
+                rows.append(gi)
+                cols.append(vocab[nb])
+                vals.append(w / tot)
+        if not rows:
+            return None
+        return sparse.csr_matrix((vals, (rows, cols)), shape=(n_v, n_v), dtype=np.float32)
+
+    def decompose_gene_set(
+        self,
+        genes: list[str],
+        min_size: int = 4,
+        min_input_genes: int = 12,
+        resolution: float = 1.15,
+        seed: int = 42,
+    ) -> list[list[str]]:
+        """Decompose a broad gene list into coherent physical interaction sub-modules via deterministic Louvain."""
+        gset = sorted(set(genes))
+        if len(gset) < min_input_genes or not self.ppi_adj_700:
+            return []
+        import networkx as nx
+
+        G = nx.Graph()
+        G.add_nodes_from(gset)
+        g_in = set(gset)
+        for g in gset:
+            for nb, w in self.ppi_adj_700.get(g, ()):
+                if nb in g_in and g < nb:
+                    if G.has_edge(g, nb):
+                        G[g][nb]["weight"] = max(G[g][nb]["weight"], w)
+                    else:
+                        G.add_edge(g, nb, weight=w)
+        active = [n for n in G.nodes() if G.degree(n) >= 1]
+        if len(active) < min_size:
+            return []
+        comms = list(nx.community.louvain_communities(G.subgraph(active), weight="weight", resolution=resolution, seed=seed))
+        mods = [sorted(list(c)) for c in comms if len(c) >= min_size]
+        mods.sort(key=lambda m: (-len(m), m[0]))
+        return mods
 
     def normalize_genes(self, raw_tokens: Iterable[str]) -> tuple[list[str], list[str]]:
         """3-tier HGNC normalization: Approved symbol -> Entrez/Prev/Alias -> PTM-stripped symbol."""

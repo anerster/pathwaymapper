@@ -44,7 +44,7 @@ C_WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 
 FONT_MAIN = "Arial"
 FONT_MONO = "DejaVu Sans Mono"
-TOTAL_SLIDES = 24
+TOTAL_SLIDES = 25
 
 
 def _disable_shadow(shape):
@@ -751,10 +751,35 @@ def build_deck_v3():
         add_textbox(s14, cx + 0.14, 6.00, 3.64, 0.92, desc, font_size=9.5, color=C_SLATE)
 
     # =========================================================================
-    # SLIDE 15 — FITNESS GATE & REDUNDANCY FILTER (PART 5) — True v2 N=316!
+    # SLIDE 19 — HOW THE RANDOM-GENE BIOLOGICAL FITNESS GATE WORKS (EXPLAINER)
+    # =========================================================================
+    s19_fg = prs.slides.add_slide(blank)
+    add_chrome(s19_fg, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "How the Random-Gene Biological Fitness Gate Works", 19,
+               "Rejecting random, noisy, or overly diffuse gene lists using 8 length-aware signals calibrated on active Reactome genes.")
+
+    add_rect(s19_fg, 0.55, 1.42, 12.23, 4.18, fill_color=C_WHITE, line_color=C_BORDER, line_pt=1.0, rounded=True)
+    fit_image(s19_fg, GENAI_DIR / "fitness_gate_schematic.jpg", 0.72, 1.49, 11.89, 4.04, border=False)
+
+    fg_cards = [
+        ("1. Composition-Grounded Signals",
+         "A curated name alone can score 98%+ in Branch 2 even when the gene list is diffuse or random. Grounding 6 of 8 signals in gene margins, Jaccard, and classifier-free GO-BP coherence catches noise reliably.", C_TEAL),
+        ("2. Length-Aware Tier-1 Calibration",
+         "Small 4-gene lists behave differently from 32-gene lists. Calibrating on uniform random sets drawn strictly from 10,371 active Reactome genes (the hardest null) yields 0.990 ROC-AUC.", C_PURPLE),
+        ("3. Three Actionable Curator Tiers",
+         "FIT_CONFIDENT demands both high fitness AND domain agreement (0.0% mismatched random); FIT_UNKNOWN flags borderline/conflicting sets; UNFITTABLE discards noise while keeping tentative fits visible.", C_CORAL),
+    ]
+    for i, (h, txt, col) in enumerate(fg_cards):
+        cx = 0.55 + i * 4.16
+        add_rect(s19_fg, cx, 5.74, 3.92, 1.24, fill_color=C_WHITE, line_color=C_BORDER, rounded=True)
+        add_rect(s19_fg, cx, 5.74, 3.92, 0.06, fill_color=col)
+        add_textbox(s19_fg, cx + 0.14, 5.83, 3.64, 0.25, h, font_size=10.5, bold=True, color=col)
+        add_textbox(s19_fg, cx + 0.14, 6.09, 3.64, 0.85, txt, font_size=9.0, color=C_SLATE)
+
+    # =========================================================================
+    # SLIDE 20 — FITNESS GATE & REDUNDANCY FILTER EVALUATION (PART 5)
     # =========================================================================
     s15 = prs.slides.add_slide(blank)
-    add_chrome(s15, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Tier-1 Random-Gene Fitness Gate & Redundancy Filter", 19,
+    add_chrome(s15, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Tier-1 Random-Gene Fitness Gate & Redundancy Filter", 20,
                "Calibrated on N = 316 unique real pathways vs. N = 150 active-Reactome random gene lists (lengths 4–32).")
 
     fit_image(s15, V3_DIR / "v3_plot_16_fitness_gate_v2.png", 0.55, 1.44, 12.23, 4.02, border=True)
@@ -771,7 +796,7 @@ def build_deck_v3():
     # SLIDE 16 — PACKAGED CLI & ZOOMED READABLE PDF PREVIEW (PART 5)
     # =========================================================================
     s16 = prs.slides.add_slide(blank)
-    add_chrome(s16, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Packaged Python CLI & Researcher-First Report UX", 20,
+    add_chrome(s16, "PART 5  |  FINAL ARCHITECTURE & BENCHMARKS", "Packaged Python CLI & Researcher-First Report UX", 21,
                "One-command local CPU execution (~1.0s for 10 pathways) producing audit-ready Markdown, Landscape PDF, and CSV reports.")
 
     add_rect(s16, 0.55, 1.46, 5.30, 1.98, fill_color=C_NAVY_DARK, rounded=True)
@@ -815,7 +840,7 @@ def build_deck_v3():
     # SLIDE 17 — DEMO OVERVIEW: 10 UNSEEN WIKIPATHWAYS (PART 6) — 100% KPI Math!
     # =========================================================================
     s17 = prs.slides.add_slide(blank)
-    add_chrome(s17, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Live Demo: 10 Unseen Human WikiPathways (CC0 1.0)", 21,
+    add_chrome(s17, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Live Demo: 10 Unseen Human WikiPathways (CC0 1.0)", 22,
                "Randomly sampled external pathways (20–93 genes, 100% HGNC matched) mapped end-to-end with zero manual tuning.")
 
     # Mutually exclusive tiers sum cleanly to 10/10 (100%)!
@@ -840,7 +865,7 @@ def build_deck_v3():
     # SLIDE 18 — DEMO DEEP DIVE 1/2: VISUAL CASE STUDIES (PART 6)
     # =========================================================================
     s18 = prs.slides.add_slide(blank)
-    add_chrome(s18, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (1/2): Confirmation, Gene Rescue & Split Rescue", 22,
+    add_chrome(s18, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (1/2): Confirmation, Gene Rescue & Split Rescue", 23,
                "How independent branch probabilities drive clean single-label precision and targeted 2-compartment assignments.")
 
     fit_image(s18, V3_DIR / "v3_plot_19_case_studies_bars.png", 0.55, 1.44, 12.23, 4.18, border=True)
@@ -864,7 +889,7 @@ def build_deck_v3():
     # SLIDE 19 — DEMO DEEP DIVE 2/2: VISUAL VITAMIN B12 PARADOX (PART 6)
     # =========================================================================
     s19 = prs.slides.add_slide(blank)
-    add_chrome(s19, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (2/2): The Vitamin B12 Paradox & Redundancy", 23,
+    add_chrome(s19, "PART 6  |  WIKIPATHWAYS DEMONSTRATION", "Demo Deep Dive (2/2): The Vitamin B12 Paradox & Redundancy", 24,
                "Why a 98.8% name match is conservatively rejected when its 54 genes span 5 unrelated biological systems.")
 
     # Left: Visual 54-gene breakdown chart + crisp paradox banner
@@ -895,7 +920,7 @@ def build_deck_v3():
     # SLIDE 24 — SUMMARY & FINAL MODEL BENCHMARKS (PART 7)
     # =========================================================================
     s20 = prs.slides.add_slide(blank)
-    add_chrome(s20, "PART 7  |  SUMMARY", "Summary & Final Held-Out Benchmarks", 24,
+    add_chrome(s20, "PART 7  |  SUMMARY", "Summary & Final Held-Out Benchmarks", 25,
                "Deterministic domain engineering + lightweight biomedical NLP + multi-label calibration for reproducible pathway mapping.")
 
     # Left: Three Core Takeaways (compact crisp navy panel)

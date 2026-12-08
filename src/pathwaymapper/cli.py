@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", default=None, help="Output report path (.md or .pdf; default: reports/<input_stem>_report.md).")
     p.add_argument("--pdf", nargs="?", const="__AUTO__", default=None, help="Also export a formatted landscape PDF report (optional path; default: reports/<input_stem>_report.pdf).")
     p.add_argument("--summary-csv", default=None, help="Optional companion summary CSV output path.")
-    p.add_argument("--top-k", type=int, default=10, help="Number of top similar pathways & M=10 compartments per branch (default: 10).")
+    p.add_argument("--top-k", type=int, default=5, help="Number of top similar pathways & M=10 compartments per branch (default: 5).")
     p.add_argument("--strict", action="store_true", help="Use strict 98%%-cal-TPR unfittable threshold instead of default 95%%-cal-TPR.")
     p.add_argument("--single-label", action="store_true", help="Disable native multi-label output and assign strictly 1 top compartment per fitted pathway.")
     p.add_argument("--max-labels", type=int, default=3, help="Maximum number of Adaptive M=10 compartments assigned per pathway in multi-label mode (default: 3).")

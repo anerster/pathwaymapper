@@ -96,13 +96,16 @@ def test_multilabel_singlelabel_empty_and_random(tmp_path: Path):
 
 def test_wikipathways_10_multilabel_outputs(tmp_path: Path):
     mapper = PathwayMapper.load(WS, BUNDLE_PATH)
-    res = mapper.map_csv(WS / "reports" / "wikipathways_10_sample.csv", top_k=10, multi_label=True)
+    res = mapper.map_csv(WS / "reports" / "wikipathways_10_sample.csv", multi_label=True)
+    assert res["top_k"] == 5
     assert res["summary"]["total_pathways"] == 10
     assert res["summary"]["decomposed_unfittable_count"] == 2
     assert res["summary"]["total_submodules_discovered"] >= 8
     by_name = {p["input_name"]: p for p in res["pathways"]}
     # Verify COVID-19 maps sharply to Depth-4 SARS-CoV Infections while Branch 1 sees Innate Immunity
     covid = by_name["Lung pathology of COVID 19"]
+    assert len(covid["top10_gene_pathways"]) == 5
+    assert len(covid["top10_combined_compartments"]) == 5
     assert "SARS-CoV Infections" in covid["top1_compartment_path"]
     assert "Innate Immune System" in covid["b1_top1_compartment"]
     # Verify Titin cardiomyocyte signaling achieves EXACT_AGREE Muscle contraction via PPI diffusion

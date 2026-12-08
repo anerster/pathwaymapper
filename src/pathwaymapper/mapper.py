@@ -453,7 +453,7 @@ class PathwayMapper:
     def map_csv(
         self,
         input_csv: Path,
-        top_k: int = 10,
+        top_k: int = 5,
         strict: bool = False,
         multi_label: bool = True,
         max_labels: int | None = None,

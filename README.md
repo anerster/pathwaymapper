@@ -182,8 +182,8 @@ pathwaymapper my_pathways.csv \
   --pdf reports/my_report.pdf \
   --summary-csv reports/my_summary.csv
 
-# 5. Stricter 98%-cal-TPR unfittable threshold & custom Top-K
-pathwaymapper my_pathways.csv --strict --top-k 5 --pdf
+# 5. Stricter 98%-cal-TPR unfittable threshold & custom Top-K (default: 5)
+pathwaymapper my_pathways.csv --strict --top-k 10 --pdf
 
 # 6. Native multi-label & decomposition controls
 pathwaymapper my_pathways.csv --max-labels 2 --label-threshold 0.45 --pdf
@@ -197,7 +197,7 @@ pathwaymapper my_pathways.csv --single-label --pdf         # force strict Top-1 
 2. **Per-Pathway Detailed Profiles**:
    - Decision & Fitness Score, **Assigned Adaptive `M=10` Compartments (`1..K`)** with per-branch monotonic 2D Platt probabilities, HGNC normalization stats, biological fit signals, exact Gene-Set Jaccard redundancy check, dynamic branch weights (`w_gene / w_name`), and top Branch 1 supporting genes / HGNC families / GO terms.
    - **Decomposed Coherent Sub-Modules (`UNFITTABLE` broad sets `>= 12` genes)**: Automatically extracts physical protein communities via STRING v12.0 (`>= 700`) Louvain clustering and maps each coherent sub-module via Branch 1 + the Gene-Only Fitness Gate.
-   - **Top-10 Most Similar Reactome Pathways** and **Top-10 `Adaptive M=10` Compartments** separately for **Branch 1 (`gene_list`)**, **Branch 2 (`pathway_name`)**, and **Combined Dual-Branch**, each annotated with its `M=10` compartment path, depth (`L1–L4`), path margin `z`, calibrated `P_fit`, and assignment status.
+   - **Top-5 Most Similar Reactome Pathways** and **Top-5 `Adaptive M=10` Compartments** (configurable via `--top-k`) separately for **Branch 1 (`gene_list`)**, **Branch 2 (`pathway_name`)**, and **Combined Dual-Branch**, with **per-column score heatmap shading** (`Fitness`, `Bio-Cos` / `Name Cos` / `Comb. Sim`, `Jaccard`, `Path z`, `P_fit`, `M=10 Fit`) and color-coded branch headers in the Landscape PDF.
 
 See sample outputs generated from 10 random human WikiPathways (CC0 1.0):
 - **Version 2 (`v2.2`) Native Multi-Label + Sub-Module Decomposition**: [Markdown](reports/wikipathways_10_sample_report_v2.md) | [Landscape PDF](reports/wikipathways_10_sample_report_v2.pdf) | [Summary CSV](reports/wikipathways_10_sample_summary_v2.csv)

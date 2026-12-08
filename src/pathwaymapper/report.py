@@ -47,7 +47,7 @@ PARAMETER_GLOSSARY: list[tuple[str, str, str, str, str]] = [
     ),
     (
         "M=10 Fit (z / P)",
-        "Path z and P_fit of the Adaptive M=10 compartment that a listed Top-10 reference Reactome pathway belongs to.",
+        "Path z and P_fit of the Adaptive M=10 compartment that a listed top reference Reactome pathway belongs to.",
         "z / 0–100%",
         "Both the reference pathway and its parent M=10 compartment strongly fit the input.",
         "Local gene/name overlap with that pathway, but its broader M=10 compartment fits weakly.",
@@ -365,12 +365,54 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     margin = 0.45 * inch
     usable_w = page_w - 2 * margin
 
-    NAVY = colors.HexColor("#1B365D")
+    NAVY = colors.HexColor("#0F2942")
+    TEAL = colors.HexColor("#0D9488")
+    B1_HDR = colors.HexColor("#0F4C5C")
+    B2_HDR = colors.HexColor("#1E3A8A")
+    SUB_HDR = colors.HexColor("#0D6E6E")
     SLATE = colors.HexColor("#334E68")
-    LIGHT_BG = colors.HexColor("#F4F7FA")
-    CARD_BG = colors.HexColor("#EEF3F8")
+    LIGHT_BG = colors.HexColor("#F8FAFC")
+    CARD_BG = colors.HexColor("#F1F5F9")
     GRID = colors.HexColor("#D5DCE4")
     MUTED = colors.HexColor("#5C6B7A")
+
+    def _lerp_rgb(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> colors.Color:
+        t = max(0.0, min(1.0, float(t)))
+        r = (c1[0] + (c2[0] - c1[0]) * t) / 255.0
+        g = (c1[1] + (c2[1] - c1[1]) * t) / 255.0
+        b = (c1[2] + (c2[2] - c1[2]) * t) / 255.0
+        return colors.Color(r, g, b)
+
+    def _heat_color(val: float, vmin: float, vmax: float, palette: str = "teal") -> colors.Color:
+        """Map a numeric score into a high-legibility pastel-to-rich heatmap background color."""
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return colors.white
+        t = (float(val) - vmin) / max(1e-9, vmax - vmin)
+        t = max(0.0, min(1.0, t))
+        if palette == "teal":
+            stops = [(0.0, (248, 251, 251)), (0.35, (213, 243, 238)), (0.70, (148, 224, 212)), (1.0, (92, 202, 185))]
+        elif palette == "blue":
+            stops = [(0.0, (248, 250, 253)), (0.35, (220, 235, 254)), (0.70, (169, 204, 252)), (1.0, (122, 176, 250))]
+        else:
+            stops = [(0.0, (253, 236, 239)), (0.5, (254, 243, 199)), (1.0, (167, 243, 208))]
+        for idx in range(len(stops) - 1):
+            t0, c0 = stops[idx]
+            t1, c1 = stops[idx + 1]
+            if t <= t1:
+                return _lerp_rgb(c0, c1, (t - t0) / max(1e-9, t1 - t0))
+        return _lerp_rgb(stops[-1][1], stops[-1][1], 1.0)
+
+    def _fitness_heat_color(score: float, tau_unfit: float, tau_fit: float) -> colors.Color:
+        """Mode-aware 3-zone diverging heatmap color for biological fitness scores."""
+        s_val = max(0.0, min(1.0, float(score)))
+        if s_val < tau_unfit:
+            t = s_val / max(1e-6, tau_unfit)
+            return _lerp_rgb((248, 196, 208), (253, 236, 239), t)
+        if s_val < tau_fit:
+            t = (s_val - tau_unfit) / max(1e-6, tau_fit - tau_unfit)
+            return _lerp_rgb((254, 243, 205), (252, 225, 152), 1.0 - abs(2.0 * t - 1.0) * 0.4)
+        t = (s_val - tau_fit) / max(1e-6, 1.0 - tau_fit)
+        return _lerp_rgb((204, 242, 224), (134, 222, 188), t)
 
     styles = getSampleStyleSheet()
     st_title = ParagraphStyle("PMTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=15.5, leading=19, textColor=colors.white, alignment=0, spaceAfter=2)
@@ -416,11 +458,16 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             parts.append(f"{prefix}{html_escape(a['compartment_path'])} {_prov_html(a['provenance'])}")
         return "<br/>".join(parts)
 
-    def _make_long_table(data: list[list[Any]], col_fracs: list[float]) -> LongTable:
+    def _make_long_table(
+        data: list[list[Any]],
+        col_fracs: list[float],
+        header_bg: colors.Color = NAVY,
+        cell_bgs: list[tuple[int, int, colors.Color]] | None = None,
+    ) -> LongTable:
         col_widths = [usable_w * f for f in col_fracs]
         tbl = LongTable(data, colWidths=col_widths, repeatRows=1)
-        tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+        cmds: list[Any] = [
+            ("BACKGROUND", (0, 0), (-1, 0), header_bg),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
             ("GRID", (0, 0), (-1, -1), 0.35, GRID),
@@ -429,10 +476,14 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             ("RIGHTPADDING", (0, 0), (-1, -1), 4),
             ("TOPPADDING", (0, 0), (-1, -1), 3),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]))
+        ]
+        if cell_bgs:
+            for col_i, row_i, bg_col in cell_bgs:
+                cmds.append(("BACKGROUND", (col_i, row_i), (col_i, row_i), bg_col))
+        tbl.setStyle(TableStyle(cmds))
         return tbl
 
-    def _pathway_table_pdf(rows: list[dict[str, Any]], sim_label: str) -> LongTable:
+    def _pathway_table_pdf(rows: list[dict[str, Any]], sim_label: str, header_bg: colors.Color = NAVY) -> LongTable:
         hdr = [
             Paragraph("#", st_hdr_c),
             Paragraph("Reactome ID", st_hdr),
@@ -444,20 +495,24 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             Paragraph("M=10 Fit (z / P)", st_hdr_r),
         ]
         body = [hdr]
-        for r in rows:
+        cell_bgs: list[tuple[int, int, colors.Color]] = []
+        for row_i, r in enumerate(rows, start=1):
             body.append([
                 _p(r["rank"], st_cell_c),
                 _p(r["ref_pathway_id"], st_cell),
                 _p(r["ref_pathway_name"], st_cell),
-                _p(f"{r['similarity']:.3f}", st_cell_r),
+                Paragraph(f"<b>{r['similarity']:.3f}</b>", st_cell_r),
                 _p(f"{r['gene_jaccard']:.3f} ({r['shared_genes']})", st_cell_r),
                 _p(r["m10_compartment"], st_cell),
                 _p(f"L{r['m10_depth']}", st_cell_c),
-                _p(f"{r['m10_fit_z']:+.2f} / {r['m10_fit_prob']:.1%}", st_cell_r),
+                Paragraph(f"{r['m10_fit_z']:+.2f} / <b>{r['m10_fit_prob']:.1%}</b>", st_cell_r),
             ])
-        return _make_long_table(body, [0.03, 0.10, 0.24, 0.08, 0.09, 0.31, 0.045, 0.105])
+            cell_bgs.append((3, row_i, _heat_color(r["similarity"], 0.0, 0.80, "teal")))
+            cell_bgs.append((4, row_i, _heat_color(r["gene_jaccard"], 0.0, 0.50, "blue")))
+            cell_bgs.append((7, row_i, _heat_color(r["m10_fit_prob"], 0.0, 0.85, "teal")))
+        return _make_long_table(body, [0.03, 0.10, 0.24, 0.08, 0.09, 0.31, 0.045, 0.105], header_bg=header_bg, cell_bgs=cell_bgs)
 
-    def _compartment_table_pdf(rows: list[dict[str, Any]], sim_label: str) -> LongTable:
+    def _compartment_table_pdf(rows: list[dict[str, Any]], sim_label: str, header_bg: colors.Color = NAVY) -> LongTable:
         hdr = [
             Paragraph("#", st_hdr_c),
             Paragraph("Adaptive M=10 Compartment", st_hdr),
@@ -468,21 +523,26 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             Paragraph(f"Nearest Reactome Pathway in Compartment ({html_escape(sim_label)})", st_hdr),
         ]
         body = [hdr]
-        for r in rows:
+        cell_bgs: list[tuple[int, int, colors.Color]] = []
+        for row_i, r in enumerate(rows, start=1):
             nearest = f"{r['nearest_ref_id']} — {r['nearest_ref_name']} ({r['nearest_ref_sim']:.3f})"
             asgn = Paragraph('<font color="#0D9488"><b>YES</b></font>', st_cell_c) if r.get("is_assigned") else _p("—", st_cell_c)
             body.append([
                 _p(r["rank"], st_cell_c),
                 _p(r["compartment_path"], st_cell),
                 _p(f"L{r['depth']}", st_cell_c),
-                _p(f"{r['path_z']:+.2f}", st_cell_r),
-                _p(f"{r['fit_prob']:.1%}", st_cell_r),
+                Paragraph(f"<b>{r['path_z']:+.2f}</b>", st_cell_r),
+                Paragraph(f"<b>{r['fit_prob']:.1%}</b>", st_cell_r),
                 asgn,
                 _p(nearest, st_cell),
             ])
-        return _make_long_table(body, [0.03, 0.39, 0.045, 0.06, 0.065, 0.065, 0.345])
+            cell_bgs.append((3, row_i, _heat_color(r["path_z"], 0.0, 6.5, "blue")))
+            cell_bgs.append((4, row_i, _heat_color(r["fit_prob"], 0.0, 0.85, "teal")))
+            if r.get("is_assigned"):
+                cell_bgs.append((5, row_i, colors.HexColor("#DCF7F2")))
+        return _make_long_table(body, [0.03, 0.39, 0.045, 0.06, 0.065, 0.065, 0.345], header_bg=header_bg, cell_bgs=cell_bgs)
 
-    def _submodules_table_pdf(submodules: list[dict[str, Any]]) -> LongTable:
+    def _submodules_table_pdf(submodules: list[dict[str, Any]], tau_unfit: float = 0.333, tau_fit: float = 0.944) -> LongTable:
         hdr = [
             Paragraph("Mod", st_hdr_c),
             Paragraph("Genes", st_hdr_c),
@@ -493,7 +553,8 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             Paragraph("P_gene", st_hdr_r),
         ]
         body = [hdr]
-        for m in submodules:
+        cell_bgs: list[tuple[int, int, colors.Color]] = []
+        for row_i, m in enumerate(submodules, start=1):
             g_disp = ", ".join(m["genes"][:12]) + (f", ... (+{m['n_genes'] - 12})" if m["n_genes"] > 12 else "")
             fit_cell = Paragraph(f"{_tier_html(m['fitness_tier'])} ({m['fitness_score']:.3f})", st_cell)
             body.append([
@@ -503,9 +564,11 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
                 fit_cell,
                 _p(m["compartment_path"], st_cell),
                 _p(f"L{m['depth']}", st_cell_c),
-                _p(f"{m['p_gene']:.1%}", st_cell_r),
+                Paragraph(f"<b>{m['p_gene']:.1%}</b>", st_cell_r),
             ])
-        return _make_long_table(body, [0.04, 0.05, 0.28, 0.14, 0.38, 0.045, 0.065])
+            cell_bgs.append((3, row_i, _fitness_heat_color(m["fitness_score"], tau_unfit, tau_fit)))
+            cell_bgs.append((6, row_i, _heat_color(m["p_gene"], 0.0, 0.85, "teal")))
+        return _make_long_table(body, [0.04, 0.05, 0.28, 0.14, 0.38, 0.045, 0.065], header_bg=SUB_HDR, cell_bgs=cell_bgs)
 
     def _draw_footer(canvas, doc_obj):
         canvas.saveState()
@@ -539,6 +602,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     )
     banner_tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), NAVY),
+        ("LINEBELOW", (0, -1), (-1, -1), 3.0, TEAL),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
         ("TOPPADDING", (0, 0), (-1, 0), 8),
@@ -547,7 +611,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     story.append(banner_tbl)
     story.append(Spacer(1, 8))
 
-    # Section 1: Executive Summary (7-tile KPI bar)
+    # Section 1: Executive Summary (7-tile KPI bar with semantic pastel tints)
     story.append(Paragraph("1. Executive Summary", st_h1))
     kpi_data = [[
         Paragraph(f"<b>Total Input</b><br/><font size='11.5'>{s['total_pathways']}</font>", st_kpi),
@@ -560,7 +624,12 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     ]]
     kpi_tbl = Table(kpi_data, colWidths=[usable_w / 7.0] * 7)
     kpi_tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), CARD_BG),
+        ("BACKGROUND", (0, 0), (0, 0), CARD_BG),
+        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#E8F8F2")),
+        ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#FEF7E0")),
+        ("BACKGROUND", (3, 0), (3, 0), colors.HexColor("#E6F7F5")),
+        ("BACKGROUND", (4, 0), (4, 0), colors.HexColor("#FDECEE")),
+        ("BACKGROUND", (5, 0), (6, 0), CARD_BG),
         ("BOX", (0, 0), (-1, -1), 0.6, GRID),
         ("INNERGRID", (0, 0), (-1, -1), 0.5, GRID),
         ("TOPPADDING", (0, 0), (-1, -1), 6),
@@ -569,7 +638,7 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
     story.append(kpi_tbl)
     story.append(Spacer(1, 8))
 
-    # Master Summary Table
+    # Master Summary Table (with heatmap shading on Fitness and Top1 P columns)
     story.append(Paragraph("Summary Table — All Input Pathways", st_h2))
     sum_hdr = [
         Paragraph("#", st_hdr_c),
@@ -584,21 +653,24 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
         Paragraph("W (G/N)", st_hdr_c),
     ]
     sum_rows = [sum_hdr]
-    for p in result["pathways"]:
+    sum_bgs: list[tuple[int, int, colors.Color]] = []
+    for row_i, p in enumerate(result["pathways"], start=1):
         disp_nm = html_escape(p["input_name"]) if p["has_informative_name"] else "<i>(empty — gene-only)</i>"
         sum_rows.append([
             _p(p["index"], st_cell_c),
             Paragraph(disp_nm, st_cell),
             _p(f"{p['hgnc_gene_count']}/{p['raw_gene_count']}", st_cell_c),
             Paragraph(_tier_html(p["fitness_tier"]), st_cell),
-            _p(f"{p['fitness_score']:.3f}", st_cell_r),
+            Paragraph(f"<b>{p['fitness_score']:.3f}</b>", st_cell_r),
             _p(p["agreement"], st_cell),
             Paragraph(_red_html(p["redundancy"]), st_cell),
             Paragraph(_assigned_summary_html(p), st_cell),
-            _p(f"{p['top1_combined_prob']:.1%}", st_cell_r),
+            Paragraph(f"<b>{p['top1_combined_prob']:.1%}</b>", st_cell_r),
             _p(f"{p['w_gene']:.2f}/{p['w_name']:.2f}", st_cell_c),
         ])
-    story.append(_make_long_table(sum_rows, [0.025, 0.145, 0.048, 0.088, 0.048, 0.132, 0.118, 0.288, 0.050, 0.058]))
+        sum_bgs.append((4, row_i, _fitness_heat_color(p["fitness_score"], p["tau_unfit"], p["tau_fit"])))
+        sum_bgs.append((8, row_i, _heat_color(p["top1_combined_prob"], 0.0, 0.85, "teal")))
+    story.append(_make_long_table(sum_rows, [0.025, 0.145, 0.048, 0.088, 0.048, 0.132, 0.118, 0.288, 0.050, 0.058], header_bg=NAVY, cell_bgs=sum_bgs))
 
     all_assigned_domains = [
         a["level1_domain"]
@@ -633,10 +705,44 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             _p(high_txt, st_cell),
             _p(low_txt, st_cell),
         ])
+    # Compact Heatmap Color Legend right below Metric & Parameter Guide
+    legend_data = [[
+        Paragraph("<b>Score Heatmap Shading:</b>", st_cell),
+        Paragraph("<b>Low</b>", st_cell_c),
+        Paragraph("<b>Mid</b>", st_cell_c),
+        Paragraph("<b>High (Sim / P_fit)</b>", st_cell_c),
+        Paragraph("<b>Low</b>", st_cell_c),
+        Paragraph("<b>Mid</b>", st_cell_c),
+        Paragraph("<b>High (Path z / Jaccard)</b>", st_cell_c),
+        Paragraph("<b>Unfittable</b>", st_cell_c),
+        Paragraph("<b>Review Zone</b>", st_cell_c),
+        Paragraph("<b>Confident Fitness</b>", st_cell_c),
+    ]]
+    leg_tbl = Table(
+        legend_data,
+        colWidths=[usable_w * f for f in [0.135, 0.06, 0.06, 0.135, 0.06, 0.06, 0.16, 0.10, 0.105, 0.125]],
+    )
+    leg_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), CARD_BG),
+        ("BACKGROUND", (1, 0), (1, 0), _heat_color(0.05, 0.0, 1.0, "teal")),
+        ("BACKGROUND", (2, 0), (2, 0), _heat_color(0.45, 0.0, 1.0, "teal")),
+        ("BACKGROUND", (3, 0), (3, 0), _heat_color(0.95, 0.0, 1.0, "teal")),
+        ("BACKGROUND", (4, 0), (4, 0), _heat_color(0.05, 0.0, 1.0, "blue")),
+        ("BACKGROUND", (5, 0), (5, 0), _heat_color(0.45, 0.0, 1.0, "blue")),
+        ("BACKGROUND", (6, 0), (6, 0), _heat_color(0.95, 0.0, 1.0, "blue")),
+        ("BACKGROUND", (7, 0), (7, 0), _fitness_heat_color(0.05, 0.33, 0.88)),
+        ("BACKGROUND", (8, 0), (8, 0), _fitness_heat_color(0.60, 0.33, 0.88)),
+        ("BACKGROUND", (9, 0), (9, 0), _fitness_heat_color(0.98, 0.33, 0.88)),
+        ("GRID", (0, 0), (-1, -1), 0.35, GRID),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+    ]))
     story.append(KeepTogether([
         Spacer(1, 10),
         Paragraph("Metric & Parameter Guide", st_h2),
         _make_long_table(gloss_rows, [0.105, 0.305, 0.095, 0.255, 0.240]),
+        Spacer(1, 6),
+        leg_tbl,
     ]))
 
     # Section 2: Per-Pathway Profiles
@@ -685,11 +791,22 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
             f"<b>Redundancy:</b> {_red_html(red)} — {red_detail}<br/>"
             f"<b>Top Branch 1 Evidence:</b> {b1_ev}"
         )
+        tier_accent = (
+            colors.HexColor("#0D9488")
+            if p["fitness_tier"] == "FIT_CONFIDENT"
+            else (colors.HexColor("#D97706") if p["fitness_tier"] == "FIT_UNKNOWN" else colors.HexColor("#E11D48"))
+        )
+        tier_bg = (
+            colors.HexColor("#F0FAF6")
+            if p["fitness_tier"] == "FIT_CONFIDENT"
+            else (colors.HexColor("#FFFBF0") if p["fitness_tier"] == "FIT_UNKNOWN" else colors.HexColor("#FFF5F6"))
+        )
         meta_tbl = Table([[Paragraph(meta_html, st_meta)]], colWidths=[usable_w])
         meta_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), CARD_BG),
+            ("BACKGROUND", (0, 0), (-1, -1), tier_bg),
             ("BOX", (0, 0), (-1, -1), 0.6, GRID),
-            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("LINEBEFORE", (0, 0), (0, -1), 4.0, tier_accent),
+            ("LEFTPADDING", (0, 0), (-1, -1), 9),
             ("RIGHTPADDING", (0, 0), (-1, -1), 7),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -709,22 +826,22 @@ def save_pdf_report(result: dict[str, Any], out_pdf: Path) -> None:
 
         k = result["top_k"]
         story.append(Paragraph(f"{p['index']}.1 Branch 1 (gene_list) — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
-        story.append(_pathway_table_pdf(p["top10_gene_pathways"], "Bio-Cos"))
+        story.append(_pathway_table_pdf(p["top10_gene_pathways"], "Bio-Cos", header_bg=B1_HDR))
         story.append(Paragraph(f"{p['index']}.1b Branch 1 (gene_list) — Top-{k} Adaptive M=10 Compartments", st_h3))
-        story.append(_compartment_table_pdf(p["top10_gene_compartments"], "Bio-Cos"))
+        story.append(_compartment_table_pdf(p["top10_gene_compartments"], "Bio-Cos", header_bg=B1_HDR))
 
         if p["has_informative_name"]:
             story.append(Paragraph(f"{p['index']}.2 Branch 2 (pathway_name) — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
-            story.append(_pathway_table_pdf(p["top10_name_pathways"], "Name Cos"))
+            story.append(_pathway_table_pdf(p["top10_name_pathways"], "Name Cos", header_bg=B2_HDR))
             story.append(Paragraph(f"{p['index']}.2b Branch 2 (pathway_name) — Top-{k} Adaptive M=10 Compartments", st_h3))
-            story.append(_compartment_table_pdf(p["top10_name_compartments"], "Name Cos"))
+            story.append(_compartment_table_pdf(p["top10_name_compartments"], "Name Cos", header_bg=B2_HDR))
         else:
             story.append(Paragraph(f"{p['index']}.2 Branch 2 (pathway_name) — Inactive (Gene-Only Fallback, w_gene = 1.00)", st_h3))
 
         story.append(Paragraph(f"{p['index']}.3 Combined Dual-Branch — Top-{k} Most Similar Reactome Pathways & M=10 Fit", st_h3))
-        story.append(_pathway_table_pdf(p["top10_combined_pathways"], "Comb. Sim"))
+        story.append(_pathway_table_pdf(p["top10_combined_pathways"], "Comb. Sim", header_bg=NAVY))
         story.append(Paragraph(f"{p['index']}.3b Combined Dual-Branch — Top-{k} Adaptive M=10 Compartments", st_h3))
-        story.append(_compartment_table_pdf(p["top10_combined_compartments"], "Comb. Sim"))
+        story.append(_compartment_table_pdf(p["top10_combined_compartments"], "Comb. Sim", header_bg=NAVY))
 
     doc = SimpleDocTemplate(
         str(out_pdf),
